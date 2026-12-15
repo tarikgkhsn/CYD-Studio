@@ -1183,6 +1183,7 @@ class Kabuk:
         except Exception as e:
             a['veri'] = None
             a['hata'] = str(e) or type(e).__name__
+            self.mgr.system('Atolye: liste alinamadi: %s' % a['hata'])
         gc.collect()
         self.ciz()
 
@@ -1292,11 +1293,8 @@ class Kabuk:
     def _at_klavye(self):
         d = self.d
         w, h = d.width, d.height
-        y = BAR_H + 4
-        yuvarlak(d, 6, y, w - 12, 26, CIZGI)
-        d.text(kisa(self.at.get('yaz', '') + '_', w // 8 - 3), 12, y + 9, YAZI,
-               CIZGI)
-        y += 32
+        self._at_kutu()
+        y = BAR_H + 36
         tw = (w - 4) // 10
         th = (h - y - 40) // 4
         for i, sira in enumerate(self._KLAVYE):
@@ -1318,6 +1316,18 @@ class Kabuk:
                      renk)
             self._dugme(x, y, bw, 32, eylem, None)
 
+    def _at_kutu(self):
+        """Klavyedeki yazi kutusu: tusa basinca yalniz bu yenilenir."""
+        d = self.d
+        y = BAR_H + 4
+        yuvarlak(d, 6, y, d.width - 12, 26, CIZGI)
+        d.text(kisa(self.at.get('yaz', '') + '_', d.width // 8 - 3), 12, y + 9,
+               YAZI, CIZGI)
+
+    def _at_hata(self, ne, ex):
+        self.mgr.system('Atolye: %s basarisiz: %s' % (ne, ex))
+        self.tost('%s: %s' % (ne, ex), MERCAN)
+
     def _at_eylem(self, e, arg):
         a = self.at
         if e == 'at_ara':
@@ -1327,13 +1337,14 @@ class Kabuk:
         elif e == 'at_tus':
             if len(a.get('yaz', '')) < 30:
                 a['yaz'] = a.get('yaz', '') + arg
-            self.ciz()
+            self._at_kutu()
         elif e == 'at_bosluk':
-            a['yaz'] = a.get('yaz', '') + ' '
-            self.ciz()
+            if len(a.get('yaz', '')) < 30:
+                a['yaz'] = a.get('yaz', '') + ' '
+            self._at_kutu()
         elif e == 'at_sil':
             a['yaz'] = a.get('yaz', '')[:-1]
-            self.ciz()
+            self._at_kutu()
         elif e == 'at_tamam':
             a['q'] = a.get('yaz', '').strip()
             a['sayfa'] = 1
@@ -1366,7 +1377,7 @@ class Kabuk:
                 self.ciz()
             except Exception as ex:
                 self.ciz()
-                self.tost('acilamadi: %s' % ex, MERCAN)
+                self._at_hata('acilamadi', ex)
         elif e == 'at_indir':
             self._at_indir(arg, sor=True)
 
@@ -1396,7 +1407,7 @@ class Kabuk:
                 yazilan.append(ad)
             except Exception as ex:
                 self.ciz()
-                self.tost('indirilemedi: %s' % ex, MERCAN)
+                self._at_hata('indirilemedi', ex)
                 return
         gc.collect()
         self.mgr.system('Atolye: %s indirildi (%s)' % (', '.join(yazilan),

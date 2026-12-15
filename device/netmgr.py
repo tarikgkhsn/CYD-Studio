@@ -130,6 +130,7 @@ def saat_ayarla(cfg=None, sessiz=False):
 # gorunup DNS/ping olmuyordu (olculdu, 15 Ara 2026). Tarayip en guclu
 # BSSID'ye baglaniyoruz; trafik akmayan nokta bu oturumda "kotu" sayilir.
 _kotu_ap = set()
+_ap_bssid = [None]   # _state'e konmaz: /api/status JSON'unu bozar (ham bayt)
 
 
 def _en_iyi_ap(wlan, ssid):
@@ -160,11 +161,11 @@ def _bagla(wlan, ssid, pw):
     n = _en_iyi_ap(wlan, ssid)
     try:
         if n is not None:
-            _state['bssid'] = bytes(n[1])
+            _ap_bssid[0] = bytes(n[1])
             _state['ap'] = '%s kanal %d %d dBm' % (_bssid_yazi(n[1]), n[2], n[3])
             wlan.connect(ssid, pw, bssid=n[1])
         else:
-            _state['bssid'] = None
+            _ap_bssid[0] = None
             _state['ap'] = '?'
             wlan.connect(ssid, pw)
     except OSError as e:
@@ -282,8 +283,8 @@ def bekci():
         else:
             _ntp_hata[0] += 1
             if _ntp_hata[0] >= 3:
-                if _state.get('bssid'):
-                    _kotu_ap.add(_state['bssid'])
+                if _ap_bssid[0]:
+                    _kotu_ap.add(_ap_bssid[0])
                 gunluk('bagli gorunuyor ama ag calismiyor (NTP/DNS x3), '
                        'bu nokta kotu sayildi: %s' % _state.get('ap', '?'))
                 _ntp_hata[0] = 0

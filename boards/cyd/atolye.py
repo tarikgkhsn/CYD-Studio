@@ -103,20 +103,31 @@ tL4ndQavEi51mI38AjEAi/V3bNTIZargCyzuFJ0nN6T5U6VR5CmD1/iQMVtCnwr1
 """
 
 
+class AtolyeHatasi(OSError):
+    pass
+
+
 def _baglan():
+    """Asamayi hatanin icine yazar: 'tls: [Errno 116]' gibi; hangi adimda
+    takildigi kayittan okunur."""
     import tls
-    ctx = tls.SSLContext(tls.PROTOCOL_TLS_CLIENT)
-    ctx.verify_mode = tls.CERT_REQUIRED
-    ctx.load_verify_locations(KOKLER.encode())
-    ai = socket.getaddrinfo(SUNUCU, 443)[0][-1]
-    s = socket.socket()
-    s.settimeout(15)
+    asama = 'dns'
+    s = None
     try:
+        ai = socket.getaddrinfo(SUNUCU, 443)[0][-1]
+        asama = 'baglan'
+        s = socket.socket()
+        s.settimeout(15)
         s.connect(ai)
+        asama = 'tls'
+        ctx = tls.SSLContext(tls.PROTOCOL_TLS_CLIENT)
+        ctx.verify_mode = tls.CERT_REQUIRED
+        ctx.load_verify_locations(KOKLER.encode())
         return ctx.wrap_socket(s, server_hostname=SUNUCU)
-    except Exception:
-        s.close()
-        raise
+    except Exception as e:
+        if s is not None:
+            s.close()
+        raise AtolyeHatasi('%s: %s' % (asama, e))
 
 
 def _kodla(s):
@@ -129,19 +140,32 @@ def _kodla(s):
 
 
 def _istek(yol):
-    """GET; (durum, soket) - govde soketten okunmaya hazir."""
+    """GET; (durum, soket, artik) - govde soketten okunmaya hazir. Gecici ag
+    hatasinda (zaman asimi vb.) bir kez daha dener."""
+    try:
+        return _istek1(yol)
+    except OSError:
+        import gc
+        gc.collect()
+        return _istek1(yol)
+
+
+def _istek1(yol):
     ss = _baglan()
     ss.write(('GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: cyd-studio\r\n'
               'Accept: */*\r\n\r\n' % (yol, SUNUCU)).encode())
     bas = b''
-    while b'\r\n\r\n' not in bas:
-        p = ss.read(256)
-        if not p:
-            break
-        bas += p
-        if len(bas) > 8192:
-            ss.close()
-            raise OSError('baslik cok uzun')
+    try:
+        while b'\r\n\r\n' not in bas:
+            p = ss.read(256)
+            if not p:
+                break
+            bas += p
+            if len(bas) > 8192:
+                raise OSError('baslik cok uzun')
+    except Exception as e:
+        ss.close()
+        raise AtolyeHatasi('oku: %s' % e)
     bas, _, artik = bas.partition(b'\r\n\r\n')
     try:
         durum = int(bas.split(b' ', 2)[1])
