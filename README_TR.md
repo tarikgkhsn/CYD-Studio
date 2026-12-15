@@ -1,12 +1,15 @@
 # CYD Studio
 
-**ESP32 / ESP8266 kartları için tarayıcıdan yönetilen MicroPython proje çalıştırıcı.**
+**Tek ESP32 / ESP8266 kartında birden çok MicroPython projesini yan yana
+çalıştır, hepsini tarayıcıdan yönet.**
 
-**Site, belgeler ve Atölye (paylaşılan projeler): https://cyd.nuvaka.com**
+**Site, belgeler ve Atölye (paylaşılan projeler): https://cyd.nuvaka.com/tr/**
 
-Kart bir kez hazırlanır; ondan sonra **hiç derleme yapılmaz**. Projeler `.py`
-dosyası olarak panelden yazılır ya da yüklenir, tek tıkla çalıştırılır, durdurulur.
-Aynı anda birden fazla proje yan yana koşabilir.
+Standart MicroPython bir seferde tek program çalıştırır. CYD Studio **ESP32
+CYD'de 7 projeyi aynı anda (ölçüldü; tavan 8 normal + 2 thread), ESP8266'da 3
+projeyi** yan yana koşturur; her birinin kendi logu, çalışma modu ve Durdur
+düğmesi var. Projeler kartın kendi web panelinden yazılan ya da yüklenen düz
+`.py` dosyalarıdır. Kart bir kez hazırlanır; ondan sonra **hiç derleme yapılmaz**.
 
 Aynı sistem, aynı panel, aynı `import cyd` üç farklı kartta çalışır. Kartlar
 arasındaki farklar koda değil, veriye yazılmıştır (`OZELLIKLER` sözlüğü); panel

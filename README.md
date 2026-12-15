@@ -1,12 +1,15 @@
 # CYD Studio
 
-**Browser-managed MicroPython project runner for ESP32 / ESP8266 boards.**
+**Run several MicroPython projects side by side on one ESP32 / ESP8266 board,
+managed from the browser.**
 
-**Website, docs and the Workshop (shared projects): https://cyd.nuvaka.com** · English: https://cyd.nuvaka.com/en/
+**Website, docs and the Workshop (shared projects): https://cyd.nuvaka.com** · Türkçe: https://cyd.nuvaka.com/tr/
 
-Prepare the board once; after that there is **no compiling at all**. Projects are
-plain `.py` files written or uploaded in the web panel, started and stopped with
-one click. Several projects can run side by side.
+Stock MicroPython runs one program at a time. CYD Studio runs **7 projects at
+once on the ESP32 CYD (measured; ceiling 8 normal + 2 thread) and 3 on the
+ESP8266**, each with its own log, run mode and Stop button. Projects are plain
+`.py` files written or uploaded in the web panel the board serves itself.
+Prepare the board once; after that there is **no compiling at all**.
 
 The same system, the same panel and the same `import cyd` work on three
 different boards. Board differences live in data, not in code (a `OZELLIKLER`
