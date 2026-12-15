@@ -122,6 +122,7 @@ Rules:
 | `cyd.light()` · `cyd.beep(freq, ms)` | Light sensor / speaker |
 | `cyd.buton(pin, fn=None)` | Interrupt-driven button: `.basildi()`, `.sayac`, `.basili()` |
 | `cyd.rota(path, fn)` · `cyd.rota_sil()` | The project's own web page |
+| `cyd.mqtt(server, ...)` | MQTT over TLS: `.publish(topic, value)`, `.subscribe(topic, fn)` (also `yayinla` / `dinle`); no separate import, closed when the project stops |
 | `cyd.dram()` · `cyd.wifi()` | Free internal DRAM / connected WiFi interface |
 | `cyd.mount_sd()` | Mount the SD card at `/sd` (CYD only) |
 | `cyd.D0` … `cyd.D8`, `cyd.A0` | NodeMCU pin labels |

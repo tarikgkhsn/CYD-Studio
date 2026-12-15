@@ -124,9 +124,23 @@ set(SDKCONFIG_DEFAULTS boards/sdkconfig.base boards/sdkconfig.ble)
 EOF
 else
 cat > $BD/mpconfigboard.cmake <<'EOF'
-set(SDKCONFIG_DEFAULTS boards/sdkconfig.base boards/sdkconfig.ble boards/sdkconfig.free_ram)
+set(SDKCONFIG_DEFAULTS boards/sdkconfig.base boards/sdkconfig.ble boards/sdkconfig.free_ram boards/MP_BOARD_ADI/sdkconfig.cyd)
 set(MICROPY_FROZEN_MANIFEST ${MICROPY_BOARD_DIR}/manifest.py)
 EOF
+# TLS'i panel acikken sigdirmak (olculdu, 15 Ara 2026): panel+kabuk+normal
+# mod calisani varken dahili DRAM 35 KB bos ama en buyuk parca 14 KB; sabit
+# 16 KB'lik gelen kayit tamponu ayrilamiyor (ENOMEM). Dinamik tampon kaydin
+# boyutu kadar ayirir (kucuk MQTT kayitlari icin kucuk), el sikismadan sonra
+# anahtar/sertifika verisini birakir. DYNAMIC_BUFFER DTLS'siz calisir; projede
+# DTLS kullanan yok. Gelen tampon ust siniri 16 KB kalir: buyuk kayit gonderen
+# siradan HTTPS sunuculari bozulmasin.
+cat > $BD/sdkconfig.cyd <<'SDKEOF'
+CONFIG_MBEDTLS_SSL_PROTO_DTLS=n
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT=y
+SDKEOF
+rm -f $PORTDIR/build-MP_BOARD_ADI/sdkconfig   # yeni varsayilanlar uygulansin
 printf '# CYD Studio - CYD icin dondurulmus cekirdek (tools/frozen_esp32_build.py uretir).\ninclude("$(PORT_DIR)/boards/manifest.py")\nfreeze("%s/modules")\n' "$ST" > $BD/manifest.py
 cp $BD/manifest.py $SRC/firmware/esp32-frozen-manifest.py
 fi
@@ -146,7 +160,7 @@ for m in $(ls $ST/modules | sed 's/\.py$//'); do
 done
 fi
 echo "=== onemli sdkconfig degerleri ==="
-grep -E "^CONFIG_(LWIP_TCP_WND_DEFAULT|LWIP_TCP_SND_BUF_DEFAULT|LWIP_MAX_SOCKETS|ESP_WIFI_STATIC_RX_BUFFER_NUM|ESP_WIFI_DYNAMIC_RX_BUFFER_NUM|ESP_WIFI_DYNAMIC_TX_BUFFER_NUM|BT_CTRL_RUN_IN_FLASH_ONLY|FREERTOS_PLACE_FUNCTIONS_INTO_FLASH)=" $B/sdkconfig || true
+grep -E "^CONFIG_(MBEDTLS_SSL_PROTO_DTLS|MBEDTLS_DYNAMIC_BUFFER|MBEDTLS_DYNAMIC_FREE_CONFIG_DATA|MBEDTLS_SSL_IN_CONTENT_LEN|LWIP_TCP_WND_DEFAULT|LWIP_TCP_SND_BUF_DEFAULT|LWIP_MAX_SOCKETS|ESP_WIFI_STATIC_RX_BUFFER_NUM|ESP_WIFI_DYNAMIC_RX_BUFFER_NUM|ESP_WIFI_DYNAMIC_TX_BUFFER_NUM|BT_CTRL_RUN_IN_FLASH_ONLY|FREERTOS_PLACE_FUNCTIONS_INTO_FLASH)=" $B/sdkconfig || true
 cp $B/firmware.bin $SRC/firmware/CIKTI_ADI
 echo "=== bitti ==="; ls -l $SRC/firmware/CIKTI_ADI
 '''.replace('SRC_YOLU', SRC).replace('CEKIRDEK_LISTE', ' '.join(CEKIRDEK)) \

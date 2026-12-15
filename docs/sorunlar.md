@@ -154,6 +154,41 @@ fazla 2 thread projesi (CYD). Panel ve ekran ihlalde ne yapılacağını sorar.
 
 ---
 
+## 9. TLS panel açıkken bağlanamıyor (ENOMEM)
+
+**Belirti:** Panel, kabuk ve bir normal proje çalışırken TLS bağlantısı
+`OSError: [Errno 12] ENOMEM` veriyor; panel durdurulup REPL'den denenince çalışıyor.
+
+**Sebep:** Dahili DRAM 35 KB boş ama **en büyük parça 14 KB**; mbedTLS'in sabit
+16 KB'lık gelen kayıt tamponu tek parça ayrılamıyor. Ayrıca saat 2000'de
+kaldığı için sertifika doğrulaması da başarısız olurdu.
+
+**Çözüm:** Firmware'de mbedTLS **dinamik tampon** (`CONFIG_MBEDTLS_DYNAMIC_BUFFER`,
+`DYNAMIC_FREE_CONFIG_DATA`, `DYNAMIC_FREE_CA_CERT`); bu ayar DTLS'in kapalı
+olmasını ister (`CONFIG_MBEDTLS_SSL_PROTO_DTLS=n`, projede kullanan yok). Gelen
+tampon üst sınırı 16 KB kaldı: büyük kayıt gönderen HTTPS sunucuları bozulmaz.
+`netmgr` WiFi'den sonra saati NTP ile ayarlar.
+
+**Doğrulama:** Panel + kabuk açıkken TLS'li MQTT bağlantısı ~5 KB DRAM tuttu
+(önce ~29 KB ve bağlanamıyordu), 10 dk kopmadı, broker yeniden başlayınca döndü.
+
+## 10. Flash'tan sonra panel cevap vermiyor (açık)
+
+**Belirti:** `esptool ... --after hard-reset write-flash` sonrası kart ağda
+(ping var) ama panel 90 sn'den uzun süre cevap vermiyor. `tools/bootlog.py` ile
+yeniden başlatınca düzeliyor. Gün içinde bir-iki kez seri port işlemlerinden
+sonra da görüldü.
+
+**Bilinen:** Kart yükleme modunda değil, IP çakışması yok (ARP'de kartın MAC'i),
+açılış logu normal. Sebep henüz bulunamadı; seri port açılınca kart
+sıfırlandığı için o andaki durum okunamıyor.
+
+Aynı durum `tools/bootlog.py` ile yeniden başlatmadan sonra da görüldü (3 denemede 1-2). O anda kart ağda yok (ping yok) ve AP moduna da düşmemiş (`CYD-Studio` ağı yok). Denenip sebep olmadığı görülenler: port açılmadan hatları ayarlamak, `stty -hupcl`. Port açılınca kart sıfırlandığı için o anki durum okunamıyor.
+
+**Geçici çözüm:** Seri portu hatlar önceden ayarlanmış olarak açıp kapatmak (kart bu yoldan her seferinde düzgün açıldı) ya da RESET'e basmak.
+
+---
+
 ## Donanım ve geliştirme ortamı
 
 - **USB sürekli kopuyor** (`device not accepting address, error -71`): CH340

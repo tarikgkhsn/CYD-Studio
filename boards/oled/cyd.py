@@ -15,6 +15,10 @@ import ssd1306
 from runtime import (rota, rota_sil, rotalar, should_stop, sleep, job_name, claim_display,
                      release_display, display_owner, warn_shared_display,
                      dram, wifi, buton, Buton, _register_stop, _unregister_stop)
+try:
+    from runtime import mqtt   # cyd.mqtt(); eski gomulu cekirdekte yok
+except ImportError:
+    pass
 
 # Bu kartin sundugu ozellikler - panel ve cekirdek buna bakar.
 OZELLIKLER = {

@@ -120,6 +120,7 @@ Kurallar:
 | `cyd.light()` · `cyd.beep(freq, ms)` | Işık sensörü / hoparlör |
 | `cyd.buton(pin, fn=None)` | Kesme tabanlı buton: `.basildi()`, `.sayac`, `.basili()` |
 | `cyd.rota(yol, fn)` · `cyd.rota_sil()` | Projenin web sayfası |
+| `cyd.mqtt(sunucu, ...)` | MQTT (TLS'li): `.yayinla(konu, deger)`, `.dinle(konu, fn)`; ayrı import yok, proje durunca kapanır |
 | `cyd.dram()` · `cyd.wifi()` | Boş dahili DRAM / bağlı WiFi arayüzü |
 | `cyd.mount_sd()` | SD kartı `/sd` altına bağla (yalnız CYD) |
 | `cyd.D0` … `cyd.D8`, `cyd.A0` | NodeMCU pin etiketleri |

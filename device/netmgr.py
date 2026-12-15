@@ -100,7 +100,27 @@ def connect(timeout=15):
         return None
     ip = wlan.ifconfig()[0]
     _state.update(mode='sta', ip=ip, ssid=ssid)
+    saat_ayarla(cfg)
     return ip
+
+
+def saat_ayarla(cfg=None):
+    """Saati NTP'den al (UTC). TLS sertifika dogrulamasi tarihe bakar: saat
+    2000'de kalirsa gecerli sertifika bile 'henuz gecerli degil' sayilir
+    (olculdu, 15 Ara 2026). Basarisizsa acilisi durdurmaz."""
+    cfg = cfg or settings.load()
+    if not cfg.get('ntp', True):
+        return False
+    try:
+        import ntptime
+        ntptime.host = cfg.get('ntp_sunucu') or 'pool.ntp.org'
+        ntptime.timeout = 2
+        ntptime.settime()
+        print('saat NTP ile ayarlandi:', time.localtime()[:6])
+        return True
+    except Exception as e:
+        print('NTP basarisiz:', e)
+        return False
 
 
 def start_ap():

@@ -128,6 +128,25 @@ log writes); + a display-drawing normal project **973 ms**; + a thread that neve
 yields the CPU **3.4 s**; same load with the project in T: **37 ms**. Rule:
 display drawing and heavy compute → T.
 
+**MQTT: `cyd.mqtt(...)`.** No separate import; the client is in the
+firmware. TLS by default (port 8883). `m = cyd.mqtt('server', kullanici=...,
+sifre=..., ca=CA_DER)`, `m.publish('home/kitchen/temp', 23.5)` (number, text,
+bytes, dict → JSON; `kalici=True` retains), `m.subscribe('home/+/light', fn)`
+(`fn(topic, message)`, `+` and `#` wildcards). Turkish names work too
+(`yayinla`, `dinle`). Messages are handled during `cyd.sleep()`; no thread of
+its own. Reconnects with growing back-off and resubscribes; the server may be
+a list (next one on failure). Closed when the project stops. Connection
+messages go to the project's log (`[mqtt] ...`). Without `ca=` the link is
+encrypted but the server identity is not checked. Empty server → `config.json`:
+`mqtt_sunucu`, `mqtt_port`, `mqtt_kullanici`, `mqtt_sifre`, `mqtt_tls`.
+Measured (CYD, panel + shell up): a TLS connection holds ~5 KB internal DRAM,
+handshake 1.5 s, 10 min without a drop, DRAM flat; came back on its own after
+a broker restart. Sample: `ornek_mqtt.py`.
+
+**Clock:** set from NTP once WiFi connects (UTC). TLS certificate checks look
+at the date; a clock stuck in 2000 rejects even a valid certificate. Turn off
+with `ntp: false` in `config.json`.
+
 **Buttons / input: interrupts, not polling.** `b = cyd.buton(22)` (pin ↔ GND),
 in the loop `if b.basildi():`. 50 simulated presses next to a display project +
 a heavy thread: polling 5/50, **interrupt 50/50**. The IRQ is released when the

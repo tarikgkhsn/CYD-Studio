@@ -295,10 +295,13 @@ def sleep(seconds):
 
     Thread'siz kartta her turda sunucuya da sira verir (pompala)."""
     end = time.ticks_add(time.ticks_ms(), int(seconds * 1000))
+    proje = job_name() or 'sistem'
     while True:
         if should_stop():
             return False
         pompala()
+        if _mqtt:
+            _mqtt_tik(proje)
         kalan = time.ticks_diff(end, time.ticks_ms())
         if kalan <= 0:
             break
@@ -454,3 +457,254 @@ def _butonlari_temizle(proje):
         else:
             kalan.append((ad, b))
     _butonlar = kalan
+
+
+# ---------------------------------------------------------------- MQTT
+# cyd.mqtt(): projeler (ve ileride ekosistem) icin MQTT istemcisi. Ayri bir
+# import gerekmez; umqtt.simple firmware'de gomulu. Kendi is parcacigi YOK:
+# mesajlar projenin cyd.sleep() turlarinda islenir (thread modunda
+# runtime.sleep, normal modda jobs.Job._uyu cagirir). Kopunca artan
+# araliklarla yeniden baglanir ve abonelikleri yeniler. Proje durunca
+# baglanti kapanir (_mqtt_temizle). TLS varsayilan; panel acikken TLS
+# baglanti ~5 KB dahili DRAM tutuyor (dinamik mbedTLS tamponu, olculdu
+# 15 Ara 2026). Sertifika dogrulamasi saatin dogru olmasini ister: netmgr
+# acilista NTP ile ayarlar.
+_mqtt = {}               # proje -> [Mqtt, ...]
+_log_kanca = None        # jobs.Manager.push: sistem mesajlari projenin loguna
+
+
+def _mqtt_yaz(proje, msg):
+    if _log_kanca is not None:
+        try:
+            _log_kanca(proje, '[mqtt] ' + msg)
+            return
+        except Exception:
+            pass
+    print('[mqtt] ' + msg)
+
+
+def _mqtt_kimlik(proje):
+    try:
+        import network
+        from binascii import hexlify
+        mac = hexlify(network.WLAN(network.STA_IF).config('mac')).decode()[-6:]
+    except Exception:
+        mac = '000000'
+    ad = ''.join(c for c in proje if c.isalpha() or c.isdigit())[:16]
+    return 'cyd-%s-%s' % (mac, ad or 'proje')
+
+
+def _konu_uyar(desen, konu):
+    """MQTT joker eslesmesi: + tek seviye, # kalan her sey."""
+    d = desen.split('/')
+    k = konu.split('/')
+    for i, p in enumerate(d):
+        if p == '#':
+            return True
+        if i >= len(k) or (p != '+' and p != k[i]):
+            return False
+    return len(d) == len(k)
+
+
+class Mqtt:
+    """m = cyd.mqtt(sunucu, port, kullanici, sifre, tls, ca, kimlik)
+    m.yayinla(konu, deger, kalici=False)   m.dinle(konu, fn(konu, mesaj))
+    Ingilizce adlar da var: publish, subscribe, close."""
+
+    def __init__(self, sunucu=None, port=None, kullanici=None, sifre=None,
+                 tls=None, ca=None, kimlik=None, canli=30):
+        import settings
+        # Birden cok adres (liste ya da virgulle): biri dusemezse sonraki
+        # denenir. Cok bolgeli altyapida cihaz ev bolgesine, o yoksa
+        # yedegine baglanir.
+        s = sunucu or settings.get('mqtt_sunucu')
+        if isinstance(s, str):
+            s = [x.strip() for x in s.split(',') if x.strip()]
+        self.sunucular = list(s or [])
+        if not self.sunucular:
+            raise ValueError('MQTT sunucusu yok: cyd.mqtt("adres") ya da '
+                             'config.json mqtt_sunucu')
+        self._i = 0
+        self.sunucu = self.sunucular[0]
+        self.tls = bool(settings.get('mqtt_tls', True) if tls is None else tls)
+        self.port = int(port or settings.get('mqtt_port') or
+                        (8883 if self.tls else 1883))
+        self.kullanici = kullanici if kullanici is not None else \
+            settings.get('mqtt_kullanici')
+        self.sifre = sifre if sifre is not None else settings.get('mqtt_sifre')
+        self.ca = ca
+        self.proje = job_name() or 'sistem'
+        self.kimlik = kimlik or _mqtt_kimlik(self.proje)
+        self.canli = int(canli)
+        self._abone = {}
+        self._c = None
+        self._son = 0
+        self._sonraki = 0
+        self._bekle = 2000
+        _mqtt.setdefault(self.proje, []).append(self)
+        self._baglan()
+
+    # -------------------------------------------------------- baglanti
+    def _baglan(self):
+        from umqtt.simple import MQTTClient
+        ctx = None
+        if self.tls:
+            try:
+                import tls as _tls
+                # Her baglantida yeni baglam: mbedTLS el sikismadan sonra
+                # sertifika/anahtar verisini birakiyor (DYNAMIC_FREE_*).
+                ctx = _tls.SSLContext(_tls.PROTOCOL_TLS_CLIENT)
+                if self.ca:
+                    ctx.verify_mode = _tls.CERT_REQUIRED
+                    ctx.load_verify_locations(self.ca)
+                else:
+                    ctx.verify_mode = _tls.CERT_NONE
+            except ImportError:
+                # ESP8266: tls modulu yok; eski ssl modulu wrap_socket sunar,
+                # umqtt onu da kabul eder (sertifika dogrulamasi yok).
+                import ssl as ctx
+        self.sunucu = self.sunucular[self._i % len(self.sunucular)]
+        c = MQTTClient(self.kimlik, self.sunucu, port=self.port,
+                       user=self.kullanici, password=self.sifre,
+                       keepalive=self.canli, ssl=ctx)
+        c.set_callback(self._geldi)
+        try:
+            c.connect()
+            for konu in self._abone:
+                c.subscribe(konu.encode())
+        except Exception as e:
+            try:
+                c.sock.close()
+            except Exception:
+                pass
+            self._c = None
+            self._i += 1                    # sonraki adres
+            if len(self.sunucular) > 1 and self._i % len(self.sunucular):
+                self._sonraki = time.ticks_ms()    # yedege hemen gec
+                _mqtt_yaz(self.proje, '%s baglanamadi (%s), sonraki adres '
+                          'denenecek' % (self.sunucu, e))
+                return False
+            self._sonraki = time.ticks_add(time.ticks_ms(), self._bekle)
+            _mqtt_yaz(self.proje, 'baglanamadi (%s): %d sn sonra yeniden'
+                      % (e, self._bekle // 1000))
+            self._bekle = min(self._bekle * 2, 60000)
+            return False
+        self._c = c
+        self._son = time.ticks_ms()
+        self._bekle = 2000
+        _mqtt_yaz(self.proje, 'baglandi: %s:%d%s' % (
+            self.sunucu, self.port, ' (TLS)' if self.tls else ''))
+        if self.tls and not self.ca:
+            _mqtt_yaz(self.proje, 'uyari: sertifika dogrulanmiyor (ca= '
+                      'verilmedi); baglanti sifreli ama sunucu kimligi '
+                      'kontrol edilmiyor')
+        return True
+
+    def _kopuk(self, e):
+        _mqtt_yaz(self.proje, 'baglanti koptu: %s' % e)
+        try:
+            self._c.sock.close()
+        except Exception:
+            pass
+        self._c = None
+        self._sonraki = time.ticks_add(time.ticks_ms(), self._bekle)
+
+    def bagli(self):
+        return self._c is not None
+
+    # ----------------------------------------------------------- mesaj
+    def _geldi(self, konu, mesaj):
+        try:
+            konu = konu.decode()
+            mesaj = mesaj.decode()
+        except Exception:
+            pass
+        for desen, fn in self._abone.items():
+            if _konu_uyar(desen, konu):
+                try:
+                    fn(konu, mesaj)
+                except Exception as e:
+                    _mqtt_yaz(self.proje, 'dinleyici hatasi (%s): %s'
+                              % (desen, e))
+
+    def yayinla(self, konu, deger, kalici=False):
+        """deger: metin, sayi, bayt ya da sozluk/liste (JSON). Bagli degilse
+        False doner (mesaj kuyruga alinmaz)."""
+        if isinstance(deger, (dict, list)):
+            import json
+            deger = json.dumps(deger)
+        if not isinstance(deger, (bytes, bytearray)):
+            deger = str(deger).encode()
+        if self._c is None:
+            return False
+        try:
+            self._c.publish(konu.encode(), deger, bool(kalici))
+            self._son = time.ticks_ms()
+            return True
+        except Exception as e:
+            self._kopuk(e)
+            return False
+
+    def dinle(self, konu, fn):
+        self._abone[konu] = fn
+        if self._c is not None:
+            try:
+                self._c.subscribe(konu.encode())
+            except Exception as e:
+                self._kopuk(e)
+
+    def birak(self, konu):
+        self._abone.pop(konu, None)
+
+    def tik(self):
+        """Gelen mesajlari isle, canli tut, kopunca yeniden baglan.
+        cyd.sleep() turlarinda kendiliginden cagrilir."""
+        now = time.ticks_ms()
+        if self._c is None:
+            if time.ticks_diff(now, self._sonraki) >= 0:
+                self._baglan()
+            return
+        try:
+            self._c.check_msg()
+            if time.ticks_diff(now, self._son) > self.canli * 500:
+                self._c.ping()
+                self._son = now
+        except Exception as e:
+            self._kopuk(e)
+
+    def kapat(self):
+        try:
+            if self._c is not None:
+                self._c.disconnect()
+        except Exception:
+            pass
+        self._c = None
+        try:
+            _mqtt.get(self.proje, []).remove(self)
+        except ValueError:
+            pass
+
+    publish = yayinla
+    subscribe = dinle
+    unsubscribe = birak
+    close = kapat
+
+
+def mqtt(*a, **k):
+    """cyd.mqtt(...): MQTT istemcisi. Bkz. Mqtt."""
+    return Mqtt(*a, **k)
+
+
+def _mqtt_tik(proje):
+    for m in _mqtt.get(proje, ()):
+        m.tik()
+
+
+def _mqtt_temizle(proje):
+    for m in _mqtt.pop(proje, []):
+        try:
+            if m._c is not None:
+                m._c.disconnect()
+        except Exception:
+            pass
+        m._c = None

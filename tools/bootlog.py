@@ -17,9 +17,13 @@ p.baudrate = 115200
 p.timeout = 0.2
 p.dsrdtr = False
 p.rtscts = False
-p.open()
+# Hatlari port ACILMADAN once ayarla: pyserial varsayilani acilista RTS ve
+# DTR'yi kaldirir, asagidaki bilerek yapilan resetten once fazladan bir
+# darbe olur. (Flash/bootlog sonrasi panelin bazen gelmemesini COZMEDI;
+# bkz. docs/sorunlar.md 10.)
 p.rts = False          # EN high  -> not held in reset
 p.dtr = False          # IO0 high -> normal boot
+p.open()
 time.sleep(0.2)
 
 p.rts = True           # EN low

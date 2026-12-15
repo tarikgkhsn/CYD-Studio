@@ -28,6 +28,7 @@ import gc
 import machine
 import logstore
 from runtime import HAS_THREADS, kilit, yetenekler, _thread, _tid
+import runtime as _rt
 
 # ESP8266'da yigin 35 KB: 250 satirlik halka tampon tek basina yigini yer.
 # Kalici log zaten dosyada durdugu icin RAM'deki kopya kucuk olabilir.
@@ -337,6 +338,7 @@ class Job:
             import runtime
             runtime._rotalari_temizle(self.name)
             runtime._butonlari_temizle(self.name)   # kesmeler projeyle gitsin
+            runtime._mqtt_temizle(self.name)        # MQTT baglantisi da
         except Exception:
             pass
         # Tampondaki satirlar diske yazilmadan proje bitmesin: solo
@@ -397,6 +399,8 @@ class Job:
         while True:
             if self.stop_flag:
                 return False
+            if _rt._mqtt:
+                _rt._mqtt_tik(self.name)
             kalan = time.ticks_diff(end, time.ticks_ms())
             if kalan <= 0:
                 return True
@@ -479,6 +483,7 @@ class Manager:
         self._normal = False
         self.normal_bekleyen = []
         self.normal_kalp = 0
+        _rt._log_kanca = self.push       # cyd.mqtt mesajlari projenin loguna
 
     # ------------------------------------------------------- panel bekcisi
     # MicroPython'da thread'ler GIL yuzunden CPU'yu gercekten paylasmiyor:

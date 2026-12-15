@@ -128,6 +128,24 @@ aynı yük, proje T'de: **37 ms**. Kural: ekran çizen ve ağır hesap → T.
 döngüde `if b.basildi():`. 50 taklit basış, ekran çizen + ağır thread
 yanında: yoklama 5/50, **kesme 50/50**. Proje bitince kesme kapanır.
 
+**MQTT: `cyd.mqtt(...)`.** Ayrı import yok, istemci firmware'de. TLS
+varsayılan (port 8883). `m = cyd.mqtt('sunucu', kullanici=..., sifre=...,
+ca=CA_DER)`, `m.yayinla('ev/mutfak/sicaklik', 23.5)` (sayı, metin, bayt,
+sözlük → JSON; `kalici=True`), `m.dinle('ev/+/isik', fn)` (`fn(konu, mesaj)`,
+`+` ve `#` jokerleri). Mesajlar `cyd.sleep()` sırasında işlenir; kendi
+iş parçacığı yok. Kopunca artan aralıklarla yeniden bağlanır, abonelikleri
+yeniler; sunucu bir liste olabilir (biri düşerse sıradaki). Proje durunca
+kapanır. Bağlantı mesajları projenin logunda (`[mqtt] ...`). `ca=` verilmezse
+bağlantı şifreli ama sunucu kimliği doğrulanmaz. Sunucu boşsa `config.json`:
+`mqtt_sunucu`, `mqtt_port`, `mqtt_kullanici`, `mqtt_sifre`, `mqtt_tls`.
+Ölçüldü (CYD, panel + kabuk açık): TLS'li bağlantı ~5 KB dahili DRAM, el
+sıkışma 1,5 sn, 10 dk kopmadan, DRAM sabit; broker yeniden başlayınca
+kendiliğinden döndü. Örnek: `ornek_mqtt.py`.
+
+**Saat:** WiFi'ye bağlanınca NTP ile ayarlanır (UTC). TLS sertifika
+doğrulaması tarihe bakar; saat 2000'de kalırsa geçerli sertifika da
+reddedilir. Kapatmak: `config.json` → `ntp: false`.
+
 **Durdurma:** `should_stop()` dinleyen 3 sn içinde çıkar; dinlemeyen normal
 görev iptal edilir (`finally` çalışır); hiç `await` etmeyen proje ortak
 çalışanı kilitler → 5 sn sonra kart resetlenir (panel bu sırada cevap verir).

@@ -163,6 +163,42 @@ boot (CYD). The panel and the screen ask what to do on a conflict.
 
 ---
 
+## 9. TLS cannot connect while the panel runs (ENOMEM)
+
+**Symptom:** With the panel, the shell and a normal project running, a TLS
+connection fails with `OSError: [Errno 12] ENOMEM`; from the REPL with the
+panel stopped it works.
+
+**Cause:** 35 KB of internal DRAM is free but the **largest block is 14 KB**;
+mbedTLS's fixed 16 KB incoming record buffer cannot be allocated in one piece.
+The clock was also stuck in 2000, so certificate checks would fail as well.
+
+**Fix:** mbedTLS **dynamic buffers** in the firmware (`CONFIG_MBEDTLS_DYNAMIC_BUFFER`,
+`DYNAMIC_FREE_CONFIG_DATA`, `DYNAMIC_FREE_CA_CERT`), which require DTLS off
+(`CONFIG_MBEDTLS_SSL_PROTO_DTLS=n`; nothing in the project uses it). The
+incoming buffer ceiling stays 16 KB so HTTPS servers sending large records keep
+working. `netmgr` sets the clock from NTP after WiFi connects.
+
+**Verified:** With the panel and shell up, a TLS MQTT connection held ~5 KB DRAM
+(before: ~29 KB and it could not connect), ran 10 min without a drop, and came
+back after a broker restart.
+
+## 10. Panel does not answer after flashing (open)
+
+**Symptom:** After `esptool ... --after hard-reset write-flash` the board is on
+the network (ping works) but the panel does not answer for over 90 s. A restart
+with `tools/bootlog.py` fixes it. Seen once or twice a day after serial port use.
+
+**Known:** The board is not in download mode, there is no IP conflict (ARP shows
+the board's MAC), the boot log is normal. Cause not found yet; opening the serial
+port resets the board, so the state at that moment cannot be read.
+
+The same happens after a restart with `tools/bootlog.py` (1-2 of 3 tries). At that moment the board is off the network (no ping) and has not fallen back to AP mode (no `CYD-Studio` network). Tried and ruled out: setting the lines before opening the port, `stty -hupcl`. Opening the port resets the board, so the state at that moment cannot be read.
+
+**Workaround:** Open and close the serial port with the lines set beforehand (the board came up cleanly every time this way) or press RESET.
+
+---
+
 ## Hardware and development setup
 
 - **USB keeps disconnecting** (`device not accepting address, error -71`): the
