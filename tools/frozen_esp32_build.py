@@ -149,7 +149,10 @@ cat > $BD/board.json <<'EOF'
 EOF
 echo "=== sahne ==="; ls $ST/modules 2>/dev/null | tr '\n' ' '; echo
 echo "=== derleme (ilk sefer 10-20 dk) ==="
-make -C $PORTDIR BOARD=MP_BOARD_ADI -j$(nproc) > $ST/build.log 2>&1 || { tail -40 $ST/build.log; echo "DERLEME BASARISIZ"; exit 1; }
+# C modulleri (cmod/: _ekran cizim surucusu); stok imajda yok.
+CMOD=""
+if [ "STOK_MU" != "1" ] && [ -f $SRC/cmod/micropython.cmake ]; then CMOD="USER_C_MODULES=$SRC/cmod/micropython.cmake"; fi
+make -C $PORTDIR BOARD=MP_BOARD_ADI $CMOD -j$(nproc) > $ST/build.log 2>&1 || { tail -40 $ST/build.log; echo "DERLEME BASARISIZ"; exit 1; }
 grep -E "^MPY |frozen|firmware.bin|bytes" $ST/build.log | tail -12 || true
 B=$PORTDIR/build-MP_BOARD_ADI
 test -f $B/firmware.bin || { echo "FIRMWARE YOK"; exit 1; }

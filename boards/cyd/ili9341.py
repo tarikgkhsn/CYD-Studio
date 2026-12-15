@@ -118,8 +118,17 @@ class ILI9341:
         # Pencere komutlari icin hazir tamponlar: her cizimde bytes() yok
         self._k1 = bytearray(1)
         self._k4 = bytearray(4)
-        self._yazi = bytearray(_TAMPON)
-        self._kaynak = bytearray(_TAMPON // 4)
+        # C surucusu (_ekran, firmware'de): varsa sicak yol onda; yoksa
+        # (simulator, eski imaj) asagidaki Python kodu calisir.
+        try:
+            import _ekran
+            self._c = _ekran.Ekran(spi, cs, dc)
+            self._yazi = None
+            self._kaynak = None
+        except ImportError:
+            self._c = None
+            self._yazi = bytearray(_TAMPON)
+            self._kaynak = bytearray(_TAMPON // 4)
         self.reset()
         for cmd, data, delay in _INIT:
             self._cmd(cmd, data)
@@ -162,6 +171,8 @@ class ILI9341:
         self._rot = rot & 3
         self.width = w
         self.height = h
+        if self._c is not None:
+            self._c.boyut(w, h)
         self._cmd(0x36, bytes([madctl]))
         return madctl
 
@@ -203,6 +214,10 @@ class ILI9341:
 
     # ---------------- drawing ----------------
     def fill_rect(self, x, y, w, h, color):
+        if self._c is not None:
+            with self._lock:
+                self._c.fill_rect(int(x), int(y), int(w), int(h), color)
+            return
         x = int(x)
         y = int(y)
         w = int(w)
@@ -253,6 +268,10 @@ class ILI9341:
     clear = fill
 
     def pixel(self, x, y, color):
+        if self._c is not None:
+            with self._lock:
+                self._c.pixel(int(x), int(y), color)
+            return
         x = int(x)
         y = int(y)
         if 0 <= x < self.width and 0 <= y < self.height:
@@ -276,6 +295,10 @@ class ILI9341:
         self.vline(x + w - 1, y, h, color)
 
     def line(self, x0, y0, x1, y1, color):
+        if self._c is not None:
+            with self._lock:
+                self._c.line(int(x0), int(y0), int(x1), int(y1), color)
+            return
         x0 = int(x0)
         y0 = int(y0)
         x1 = int(x1)
@@ -327,6 +350,9 @@ class ILI9341:
         165 ms -> birkac ms)."""
         s = str(s)
         scale = max(1, int(scale))
+        if self._c is not None:
+            with self._lock:
+                return self._c.text(s, int(x), int(y), color, bg, scale)
         cw = 8 * scale
         cx = int(x)
         y = int(y)
@@ -380,6 +406,11 @@ class ILI9341:
         """Koseleri yuvarlak dolu kutu, 3 SPI islemi: ust kose satirlari tek
         blok (kose disi zemin renginde), orta tek dolgu, alt tek blok. Satir
         satir cizim 11 islemdi; her islemin ~2 ms sabit masrafi var."""
+        if self._c is not None:
+            with self._lock:
+                self._c.yuvarlak(int(x), int(y), int(w), int(h), renk, zemin,
+                                 kose)
+            return
         r = len(kose)
         x = int(x)
         y = int(y)
@@ -415,6 +446,10 @@ class ILI9341:
         """Flash'taki (gomulu) RGB565 veriyi 1 KB parcalarla basar. SPI DMA
         flash'tan okuyamaz; dogrudan blit gecici olarak tamamini DRAM'e
         kopyalamaya calisirdi. Parcalar ekranin kendi tamponundan gecer."""
+        if self._c is not None:
+            with self._lock:
+                self._c.blit(veri, int(x), int(y), int(w), int(h))
+            return
         mv = memoryview(veri)
         n = w * h * 2
         buf = self._chunk
@@ -431,6 +466,14 @@ class ILI9341:
                 self.spi.write(memoryview(buf)[:m])
                 i += m
             self.cs(1)
+
+    def ikon(self, veri, x, y, renk, zemin, s):
+        """16x16 ikon (C). C surucusu yoksa False: cagiran kendisi cizer."""
+        if self._c is None:
+            return False
+        with self._lock:
+            self._c.ikon(veri, int(x), int(y), renk, zemin, int(s))
+        return True
 
     def blit(self, buf, x, y, w, h):
         with self._lock:

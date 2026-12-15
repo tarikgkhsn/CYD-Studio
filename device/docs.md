@@ -283,10 +283,20 @@ Kartta: `boot.py main.py index.html docs.md docs_en.md config.json /projects /lo
 (çekirdek firmware'de: `runtime jobs server store netmgr sysinfo settings
 logstore cyd` + sürücüler).
 
+**C kısmı (`cmod/`):** Sistemin temeli Python; yalnız sıcak yol C'de.
+`_ekran` (ESP32 firmware'i) ILI9341 çizimini yapar: doldurma, 8x8 yazı ve
+büyütme, yuvarlak kutu, ikon, piksel, çizgi, flash'tan resim. `ili9341.py`
+varsa onu kullanır, yoksa (simülatör, eski imaj) aynı işi Python'da yapar;
+projelerin kodu değişmez. Ölçüldü (CYD): 36 harf 165 → 2,9 ms, yuvarlak kutu
+40 → 2,7 ms, ana ekran ~105 ms, tam ekran doldurma 36 ms (40 MHz SPI tavanı
+~31 ms). Kabuğun boş turu 0,39 → 0,07 ms. C'yi değiştirince
+`tools/ekran_dogrula.py` iki yolun çizdiğini ekrandan geri okuyup
+karşılaştırır.
+
 PC `tools/`: `deploy.py` (`--frozen --reset`), `deploy_mpy.py` (ESP8266),
 `frozen_esp32_build.py`, `frozen_esp8266_build.py`, `flash.py --koru`,
 `flash_esp8266.py`, `bootlog.py`, `run_once.py`, `solo_run.py`,
-`test_beraber.py`, `test_kesici.py`, `test_multi.py`, `upload_server.py`.
+`ekran_dogrula.py`, `test_beraber.py`, `test_kesici.py`, `test_multi.py`, `upload_server.py`.
 
 ---
 

@@ -1,0 +1,5 @@
+# _ekran: ILI9341 cizim islerinin C hali (yalniz ESP32 firmware'i)
+add_library(usermod_ekran INTERFACE)
+target_sources(usermod_ekran INTERFACE ${CMAKE_CURRENT_LIST_DIR}/ekran.c)
+target_include_directories(usermod_ekran INTERFACE ${CMAKE_CURRENT_LIST_DIR})
+target_link_libraries(usermod INTERFACE usermod_ekran)

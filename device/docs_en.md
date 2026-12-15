@@ -293,10 +293,20 @@ On the board: `boot.py main.py index.html docs.md docs_en.md config.json
 /projects /logs` (core in firmware: `runtime jobs server store netmgr sysinfo
 settings logstore cyd` + drivers).
 
+**The C part (`cmod/`):** the system's core is Python; only the hot path is
+in C. `_ekran` (ESP32 firmware) does the ILI9341 drawing: fills, 8x8 text and
+scaling, rounded boxes, icons, pixels, lines, images from flash. `ili9341.py`
+uses it when present and otherwise (simulator, older image) does the same in
+Python; project code does not change. Measured (CYD): 36 chars 165 → 2.9 ms,
+rounded box 40 → 2.7 ms, home screen ~105 ms, full-screen fill 36 ms (the
+40 MHz SPI ceiling is ~31 ms). The shell's idle turn 0.39 → 0.07 ms. After
+changing the C code, `tools/ekran_dogrula.py` reads back what both paths drew
+and compares them.
+
 PC `tools/`: `deploy.py` (`--frozen --reset`), `deploy_mpy.py` (ESP8266),
 `frozen_esp32_build.py`, `frozen_esp8266_build.py`, `flash.py --koru`,
 `flash_esp8266.py`, `bootlog.py`, `run_once.py`, `solo_run.py`,
-`test_beraber.py`, `test_kesici.py`, `test_multi.py`, `upload_server.py`.
+`ekran_dogrula.py`, `test_beraber.py`, `test_kesici.py`, `test_multi.py`, `upload_server.py`.
 
 ---
 

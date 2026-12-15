@@ -41,7 +41,7 @@ BEYAZ = 0xFFFF
 
 BAR_H = 22
 SATIR_H = 34
-_KOSE = (5, 3, 2, 1, 1)          # yuvarlak kose: satir basina iceri girinti
+_KOSE = b'\x05\x03\x02\x01\x01'          # yuvarlak kose: satir basina iceri girinti
 
 # 16x16 tek renk ikonlar (satir basina 2 bayt). tools/ yok; elle cizildi.
 _I_PROJE = b'\x00\x00\x00\x00\x18\x00\x1e\x00\x1f\x80\x1f\xe0\x1f\xf8\x1f\xfe\x1f\xfe\x1f\xf8\x1f\xe0\x1f\x80\x1e\x00\x18\x00\x00\x00\x00\x00'
@@ -93,6 +93,8 @@ def yuvarlak(d, x, y, w, h, renk, zemin=None):
 def ikon(d, veri, x, y, renk, zemin, s=2):
     """16x16 bitmap'i s katina buyutup tek blit ile basar."""
     global _ibuf
+    if hasattr(d, 'ikon') and d.ikon(veri, x, y, renk, zemin, s):
+        return
     n = 16 * s
     if _ibuf is None or len(_ibuf) < n * n * 2:
         _ibuf = bytearray(n * n * 2)
@@ -298,6 +300,7 @@ class Kabuk:
         self.diyalog = None       # (baslik, mesaj, eylem, arg)
         self.tost_bitis = 0
         self.son_dokunma = time.ticks_ms()
+        self._tam_tur = 0
         self.sonraki_bar = 0
         self.sonraki_canli = 0
         self.imza = None
@@ -353,6 +356,14 @@ class Kabuk:
 
     def _tik(self):
         now = time.ticks_ms()
+        # Kisa yol: dokunma, BOOT ya da ekrani tutan proje yoksa tam tur en
+        # cok 100 ms'de bir. Zamanlanmis isler (cubuk 5 sn, canli 2 sn, isik
+        # 1 sn, uyku) bu gecikmeyi tasir; bos tur 0,39 ms -> ~0,05 ms (CYD).
+        if (not self._ev and not self.dokunuyor and not self.gizli
+                and time.ticks_diff(now, self._tam_tur) < 0
+                and not self.t.pressed()):
+            return
+        self._tam_tur = time.ticks_add(now, 100)
         if self._ev:
             self._ev = False
             if time.ticks_diff(now, self._ev_ms) > 300:
