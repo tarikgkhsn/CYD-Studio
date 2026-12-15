@@ -3,6 +3,44 @@ import framebuf
 import _thread
 from time import sleep_ms
 
+try:
+    import micropython
+
+    @micropython.viper
+    def _buyut(src: ptr16, w: int, h: int, dst: ptr16, s: int):
+        # w x h RGB565 kaynagi s katina buyutur (makine kodu, ~1 ms/satir)
+        dw = w * s
+        for y in range(h):
+            for x in range(w):
+                v = src[y * w + x]
+                b = (y * s) * dw + x * s
+                for sy in range(s):
+                    o = b + sy * dw
+                    for sx in range(s):
+                        dst[o + sx] = v
+except Exception:                     # viper yoksa (simulator): Python
+    def _buyut(src, w, h, dst, s):
+        dw = w * s
+        for y in range(h):
+            for x in range(w):
+                i = (y * w + x) * 2
+                a, b2 = src[i], src[i + 1]
+                o = ((y * s) * dw + x * s) * 2
+                for sy in range(s):
+                    k = o + sy * dw * 2
+                    for sx in range(s):
+                        dst[k] = a
+                        dst[k + 1] = b2
+                        k += 2
+
+
+def _ters(c):
+    # framebuf RGB565'i kucuk-endian saklar, ekran buyuk-endian ister
+    return ((c & 0xFF) << 8) | (c >> 8)
+
+
+_TAMPON = 2560                         # yazi tamponu: 20 harf x 8x8 x 2 bayt
+
 
 def color565(r, g, b):
     return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
@@ -77,6 +115,11 @@ class ILI9341:
         # Projects run concurrently; a window-then-data pair must not be
         # interleaved with another thread's drawing or the bus desyncs.
         self._lock = _thread.allocate_lock()
+        # Pencere komutlari icin hazir tamponlar: her cizimde bytes() yok
+        self._k1 = bytearray(1)
+        self._k4 = bytearray(4)
+        self._yazi = bytearray(_TAMPON)
+        self._kaynak = bytearray(_TAMPON // 4)
         self.reset()
         for cmd, data, delay in _INIT:
             self._cmd(cmd, data)
@@ -127,11 +170,36 @@ class ILI9341:
             self.bl(1 if on else 0)
 
     def _window(self, x, y, w, h):
+        # Tek CS penceresinde 3 komut; bellek ayirmaz.
         x2 = x + w - 1
         y2 = y + h - 1
-        self._cmd(0x2A, bytes((x >> 8, x & 0xFF, x2 >> 8, x2 & 0xFF)))
-        self._cmd(0x2B, bytes((y >> 8, y & 0xFF, y2 >> 8, y2 & 0xFF)))
-        self._cmd(0x2C)
+        k1 = self._k1
+        k4 = self._k4
+        dc = self.dc
+        wr = self.spi.write
+        self.cs(0)
+        dc(0)
+        k1[0] = 0x2A
+        wr(k1)
+        dc(1)
+        k4[0] = x >> 8
+        k4[1] = x & 0xFF
+        k4[2] = x2 >> 8
+        k4[3] = x2 & 0xFF
+        wr(k4)
+        dc(0)
+        k1[0] = 0x2B
+        wr(k1)
+        dc(1)
+        k4[0] = y >> 8
+        k4[1] = y & 0xFF
+        k4[2] = y2 >> 8
+        k4[3] = y2 & 0xFF
+        wr(k4)
+        dc(0)
+        k1[0] = 0x2C
+        wr(k1)
+        self.cs(1)
 
     # ---------------- drawing ----------------
     def fill_rect(self, x, y, w, h, color):
@@ -253,49 +321,95 @@ class ILI9341:
                 err += 2 * (y - x) + 1
 
     def text(self, s, x, y, color=WHITE, bg=BLACK, scale=1):
-        """Built-in 8x8 font with integer scaling. Returns the next free x."""
+        """Yerlesik 8x8 yazi tipi, tam sayi buyutme. Sonraki bos x'i doner.
+        Satir parca parca (en cok 20 harf) framebuf'a cizilir ve tek SPI
+        paketiyle gider; harf basina Python dongusu yok (olculdu: 36 harf
+        165 ms -> birkac ms)."""
         s = str(s)
         scale = max(1, int(scale))
         cw = 8 * scale
-        glyph = bytearray(8)
-        fb = framebuf.FrameBuffer(glyph, 8, 8, framebuf.MONO_HLSB)
-        out = bytearray(cw * cw * 2)
-        chi, clo = color >> 8, color & 0xFF
-        bhi, blo = bg >> 8, bg & 0xFF
         cx = int(x)
         y = int(y)
         if y < 0 or y + cw > self.height:
             return cx
-        for ch in s:
-            if cx + cw > self.width:
-                break
-            if cx < 0:                 # ekranin solunda kalan harf: atla
-                cx += cw
-                continue
-            fb.fill(0)
-            fb.text(ch, 0, 0, 1)
-            i = 0
-            for row in range(8):
-                bits = glyph[row]
-                start = i
-                for col in range(8):
-                    if bits & (0x80 >> col):
-                        hi, lo = chi, clo
-                    else:
-                        hi, lo = bhi, blo
-                    for _ in range(scale):
-                        out[i] = hi
-                        out[i + 1] = lo
-                        i += 2
-                span = i - start
-                for _ in range(scale - 1):
-                    out[i:i + span] = out[start:start + span]
-                    i += span
-            with self._lock:
-                self._window(cx, y, cw, cw)
-                self._data(out)
+        # ekranin solunda/saginda kalan harfleri at
+        bas = 0
+        while bas < len(s) and cx < 0:
             cx += cw
+            bas += 1
+        sigar = (self.width - cx) // cw
+        if sigar <= 0:
+            return cx
+        s = s[bas:bas + sigar]
+        fg = _ters(color)
+        bgc = _ters(bg)
+        parca = max(1, 20 // (scale * scale))
+        yazi = self._yazi
+        kaynak = self._kaynak
+        i = 0
+        while i < len(s):
+            p = s[i:i + parca]
+            n = len(p)
+            self._lock.acquire()
+            if scale == 1:
+                fb = framebuf.FrameBuffer(yazi, n * 8, 8, framebuf.RGB565)
+                fb.fill(bgc)
+                fb.text(p, 0, 0, fg)
+                veri = memoryview(yazi)[:n * 128]
+            else:
+                gerek = n * 128 * scale * scale
+                if len(kaynak) < n * 128:
+                    kaynak = self._kaynak = bytearray(n * 128)
+                if len(yazi) < gerek:
+                    yazi = self._yazi = bytearray(gerek)
+                fb = framebuf.FrameBuffer(kaynak, n * 8, 8, framebuf.RGB565)
+                fb.fill(bgc)
+                fb.text(p, 0, 0, fg)
+                _buyut(kaynak, n * 8, 8, yazi, scale)
+                veri = memoryview(yazi)[:gerek]
+            try:
+                self._window(cx, y, n * cw, cw)
+                self._data(veri)
+            finally:
+                self._lock.release()
+            cx += n * cw
+            i += n
         return cx
+
+    def yuvarlak(self, x, y, w, h, renk, zemin, kose):
+        """Koseleri yuvarlak dolu kutu, 3 SPI islemi: ust kose satirlari tek
+        blok (kose disi zemin renginde), orta tek dolgu, alt tek blok. Satir
+        satir cizim 11 islemdi; her islemin ~2 ms sabit masrafi var."""
+        r = len(kose)
+        x = int(x)
+        y = int(y)
+        w = int(w)
+        h = int(h)
+        if (w * r * 2 > len(self._yazi) or h < 2 * r or x < 0 or y < 0
+                or x + w > self.width or y + h > self.height):
+            self.fill_rect(x, y + r, w, h - 2 * r, renk)
+            for i in range(r):
+                k = kose[i]
+                self.fill_rect(x + k, y + i, w - 2 * k, 1, renk)
+                self.fill_rect(x + k, y + h - 1 - i, w - 2 * k, 1, renk)
+            return
+        self.fill_rect(x, y + r, w, h - 2 * r, renk)
+        fr = _ters(renk)
+        fz = _ters(zemin)
+        with self._lock:
+            buf = self._yazi
+            fb = framebuf.FrameBuffer(buf, w, r, framebuf.RGB565)
+            mv = memoryview(buf)[:w * r * 2]
+            for ust in (True, False):
+                fb.fill(fr)
+                for i in range(r):
+                    k = kose[i]
+                    if k:
+                        sy = i if ust else r - 1 - i
+                        fb.hline(0, sy, k, fz)
+                        fb.hline(w - k, sy, k, fz)
+                self._window(x, y if ust else y + h - r, w, r)
+                self._data(mv)
 
     def blit_akis(self, veri, x, y, w, h):
         """Flash'taki (gomulu) RGB565 veriyi 1 KB parcalarla basar. SPI DMA

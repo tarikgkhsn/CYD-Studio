@@ -191,10 +191,12 @@ def getir_json(yol, en_fazla=16000):
     return json.loads(veri)
 
 
-def ara(q='', kart='cyd', sirala='new', sayfa=1, adet=4):
+def ara(q='', kart='cyd', sirala='new', sayfa=1, adet=4, kat=''):
     yol = '%s/search?limit=%d&page=%d&sort=%s' % (API, adet, sayfa, sirala)
     if kart:
         yol += '&board=' + _kodla(kart)
+    if kat:
+        yol += '&cat=' + _kodla(kat)
     if q:
         yol += '&q=' + _kodla(q)
     return getir_json(yol)

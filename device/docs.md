@@ -208,7 +208,7 @@ Ayarlar 2. sayfa: **Depolama** (otomatik/flash/SD), **Projeleri taşı**,
 çalışır), **WiFi** aç/kapa.
 
 **Atölye (ekrandan):** cyd.nuvaka.com Atölye'sinde ara (ekran klavyesi),
-yeni/popüler/indirilen sırala, CYD/tüm kartlar süz, projeyi aç, **İndir** ya da
+yeni/popüler/indirilen sırala, **süz** ile kart türü ve kategori seç, projeyi aç, **İndir** ya da
 **İndir+çalıştır**. Aynı adlı dosya varsa önce sorar. HTTPS sertifika
 doğrulamalı (kök sertifikalar firmware'de), saat NTP'den gelir. Ölçüldü: arama
 ~2,7 sn, 1,7 KB dosya ~3 sn; istek sırasında ~8 KB DRAM, sonra geri bırakılır.

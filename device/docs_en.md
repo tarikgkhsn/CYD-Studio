@@ -207,7 +207,7 @@ Projects (▶/■, N/T/S chip, ★ run at boot), Tasks, Settings (brightness, sc
 sleep, touch click, rotation, CPU, reboot), Network, System, Log, Workshop,
 Sleep (turns the screen off now; a touch wakes it).
 **Workshop (on screen):** search the cyd.nuvaka.com Workshop (on-screen
-keyboard), sort by new/popular/downloads, filter CYD/all boards, open a project,
+keyboard), sort by new/popular/downloads, **filter** by board type and category, open a project,
 **Download** or **Download+run**. Asks before overwriting a file of the same
 name. HTTPS with certificate verification (root certificates are in the
 firmware), clock from NTP. Measured: search ~2.7 s, 1.7 KB file ~3 s; ~8 KB DRAM

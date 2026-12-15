@@ -29,6 +29,28 @@ def _fs(path):
         return None
 
 
+_onbellek = {}
+
+
+def _yavas(ad, sure_ms, f):
+    """Yavas degerleri bir sure onbellekte tut. Olculdu (CYD): flash (/)
+    statvfs ~110 ms (littlefs bloklari sayar); kabugun Sistem ekrani ve web
+    paneli bunlari birkac saniyede bir soruyor, her seferinde ekran donuyordu."""
+    simdi = time.ticks_ms()
+    k = _onbellek.get(ad)
+    if k is None or time.ticks_diff(simdi, k[1]) > sure_ms:
+        k = _onbellek[ad] = (f(), simdi)
+    return k[0]
+
+
+def _sicaklik():
+    try:
+        import esp32
+        return esp32.mcu_temperature()
+    except Exception:
+        return None
+
+
 def _mac():
     try:
         from binascii import hexlify
@@ -53,11 +75,11 @@ def collect(deep=False, sd_mounted=False):
         'ram_total': free + alloc,
         'freq': machine.freq(),
         'uptime': time.ticks_diff(time.ticks_ms(), _BOOT_MS) // 1000,
-        'flash': _fs('/'),
-        'sd': _fs('/sd') if sd_mounted else None,
+        'flash': _yavas('flash', 60000, lambda: _fs('/')),
+        'sd': _yavas('sd', 60000, lambda: _fs('/sd')) if sd_mounted else None,
         'mpy': sys.version,
         'platform': sys.platform,
-        'mac': _mac(),
+        'mac': _yavas('mac', 3600000, _mac),
     }
 
     try:
@@ -72,11 +94,7 @@ def collect(deep=False, sd_mounted=False):
     except Exception:
         d['flash_size'] = 0
 
-    try:
-        import esp32
-        d['temp'] = esp32.mcu_temperature()
-    except Exception:
-        d['temp'] = None
+    d['temp'] = _yavas('sicaklik', 10000, _sicaklik)
 
     # Internal DRAM - this, not the MicroPython heap, is what limits how
     # many project threads can exist at once.

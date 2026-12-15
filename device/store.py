@@ -159,6 +159,20 @@ def listing():
     return out
 
 
+def py_adlari():
+    """Yalniz .py adlari, sirali. listing()'in aksine dosya basina os.stat
+    yok: FAT'te her stat klasoru bastan tariyor (42 dosyada 1,2 sn -> 54 ms,
+    olculdu). Ekran kabugu bunu kullanir."""
+    b = base()
+    try:
+        out = [e[0] for e in os.ilistdir(b)
+               if e[1] != 0x4000 and e[0].endswith('.py')]
+    except OSError:
+        return []
+    out.sort(key=lambda n: n.lower())
+    return out
+
+
 def read(name):
     with open(path(name)) as f:
         return f.read()

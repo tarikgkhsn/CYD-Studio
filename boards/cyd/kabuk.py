@@ -77,7 +77,11 @@ _ibuf = None                        # ikon tamponu, ilk cizimde (2 KB)
 
 
 # --------------------------------------------------------- cizim yardimcilari
-def yuvarlak(d, x, y, w, h, renk):
+def yuvarlak(d, x, y, w, h, renk, zemin=None):
+    """zemin: kutunun altindaki renk (kose pikselleri onunla boyanir)."""
+    if hasattr(d, 'yuvarlak'):
+        d.yuvarlak(x, y, w, h, renk, ZEMIN if zemin is None else zemin, _KOSE)
+        return
     r = len(_KOSE)
     d.fill_rect(x, y + r, w, h - 2 * r, renk)
     for i in range(r):
@@ -301,7 +305,8 @@ class Kabuk:
         self.liste = []
         self.bekleyen_tost = None
         # Atolye: arama, sayfa, son cevap (yeniden cizimde tekrar cekilmez)
-        self.at = {'q': '', 'kart': 'cyd', 'sira': 'new', 'sayfa': 1,
+        self.at = {'q': '', 'kart': 'cyd', 'kat': '', 'f_kart': 'cyd', 'f_kat': '',
+                   'sira': 'new', 'sayfa': 1,
                    'veri': None, 'hata': None, 'detay': None, 'mod': 'liste'}
         self._ev = False
         self._ev_ms = 0
@@ -669,7 +674,7 @@ class Kabuk:
         d = self.d
         w = d.width
         try:
-            self.liste = [e['name'] for e in store.listing() if e['py']]
+            self.liste = store.py_adlari()
         except Exception:
             self.liste = []
         if not self.liste:
@@ -693,24 +698,24 @@ class Kabuk:
             # mod cipi
             m = _MOD_HARF.get(modlar.get(ad, 'normal'), 'N')
             x = w - 104
-            yuvarlak(d, x, y + 5, 26, 22, CIZGI)
+            yuvarlak(d, x, y + 5, 26, 22, CIZGI, SATIR)
             d.text(m, x + 9, y + 12, LAVANTA, CIZGI)
             self._dugme(x - 2, y, 30, SATIR_H, 'mod', ad)
             # acilista calissin mi (yildiz)
             x = w - 72
             yildiz = ad in otomatik
-            yuvarlak(d, x, y + 5, 26, 22, KEHRIBAR if yildiz else CIZGI)
+            yuvarlak(d, x, y + 5, 26, 22, KEHRIBAR if yildiz else CIZGI, SATIR)
             d.text('*', x + 9, y + 12, ZEMIN if yildiz else SOLUK,
                    KEHRIBAR if yildiz else CIZGI)
             self._dugme(x - 2, y, 30, SATIR_H, 'yildiz', ad)
             # oynat / durdur
             x = w - 40
             if calisiyor:
-                yuvarlak(d, x, y + 5, 34, 22, MERCAN)
+                yuvarlak(d, x, y + 5, 34, 22, MERCAN, SATIR)
                 d.fill_rect(x + 12, y + 11, 10, 10, ZEMIN)
                 self._dugme(x - 2, y, 40, SATIR_H, 'durdur', ad)
             else:
-                yuvarlak(d, x, y + 5, 34, 22, NANE)
+                yuvarlak(d, x, y + 5, 34, 22, NANE, SATIR)
                 ucgen(d, x + 13, y + 10, 12, ZEMIN)
                 self._dugme(x - 2, y, 40, SATIR_H, 'calistir', ad)
             y += SATIR_H
@@ -737,7 +742,7 @@ class Kabuk:
             alt = j.mod + ('  yanit yok!' if j.stuck else '')
             d.text(alt, 10, y + 18, MERCAN if j.stuck else LAVANTA, SATIR)
             x = w - 40
-            yuvarlak(d, x, y + 5, 34, 22, MERCAN)
+            yuvarlak(d, x, y + 5, 34, 22, MERCAN, SATIR)
             d.fill_rect(x + 12, y + 11, 10, 10, ZEMIN)
             self._dugme(x - 2, y, 40, SATIR_H, 'durdur', j.name)
             y += SATIR_H
@@ -943,15 +948,15 @@ class Kabuk:
         x, y = (w - bw) // 2, (h - bh) // 2
         self.dugmeler = []
         yuvarlak(d, x - 2, y - 2, bw + 4, bh + 4, CIZGI)
-        yuvarlak(d, x, y, bw, bh, BAR)
+        yuvarlak(d, x, y, bw, bh, BAR, CIZGI)
         yaz_orta(d, baslik, w // 2, y + 12, YAZI, BAR, 2)
         for i, sat in enumerate(satirlar):
             yaz_orta(d, sat, w // 2, y + 40 + i * 12, SOLUK, BAR)
         yw = (bw - 30) // 2
-        yuvarlak(d, x + 10, y + bh - 42, yw, 32, CIZGI)
+        yuvarlak(d, x + 10, y + bh - 42, yw, 32, CIZGI, BAR)
         yaz_orta(d, 'Vazgec', x + 10 + yw // 2, y + bh - 30, YAZI, CIZGI)
         self._dugme(x + 10, y + bh - 42, yw, 32, 'iptal', None)
-        yuvarlak(d, x + 20 + yw, y + bh - 42, yw, 32, MERCAN)
+        yuvarlak(d, x + 20 + yw, y + bh - 42, yw, 32, MERCAN, BAR)
         yaz_orta(d, 'Tamam', x + 20 + yw + yw // 2, y + bh - 30, ZEMIN, MERCAN)
         self._dugme(x + 20 + yw, y + bh - 42, yw, 32, 'onay', None)
 
@@ -1178,7 +1183,8 @@ class Kabuk:
         a = self.at
         self._bekle_ekrani('Yukleniyor...')
         try:
-            a['veri'] = atolye.ara(a['q'], a['kart'], a['sira'], a['sayfa'])
+            a['veri'] = atolye.ara(a['q'], a['kart'], a['sira'], a['sayfa'],
+                                   kat=a['kat'])
             a['hata'] = None
         except Exception as e:
             a['veri'] = None
@@ -1193,6 +1199,8 @@ class Kabuk:
             return self._at_klavye()
         if m == 'detay':
             return self._at_detay()
+        if m == 'filtre':
+            return self._at_filtre()
         d = self.d
         w, h = d.width, d.height
         a = self.at
@@ -1207,10 +1215,12 @@ class Kabuk:
         yuvarlak(d, w - 146, y, 82, 26, LAVANTA)
         yaz_orta(d, sira, w - 105, y + 9, ZEMIN, LAVANTA)
         self._dugme(w - 146, y, 82, 26, 'at_sira', None)
-        kart = 'CYD' if a['kart'] else 'tum'
+        # suz: secili kategori (yoksa kart) gorunur; filtre ekranini acar
+        etk = dict(self._KATLAR).get(a['kat']) if a['kat'] else \
+            dict(self._KARTLAR).get(a['kart'], 'suz')
         yuvarlak(d, w - 58, y, 52, 26, KEHRIBAR)
-        yaz_orta(d, kart, w - 32, y + 9, ZEMIN, KEHRIBAR)
-        self._dugme(w - 58, y, 52, 26, 'at_kart', None)
+        yaz_orta(d, kisa(etk, 6), w - 32, y + 9, ZEMIN, KEHRIBAR)
+        self._dugme(w - 58, y, 52, 26, 'at_suz', None)
         y += 32
         if a['hata']:
             yaz_orta(d, 'Atolye\'ye ulasilamadi', w // 2, y + 30, MERCAN, ZEMIN)
@@ -1288,6 +1298,50 @@ class Kabuk:
                      ZEMIN, NANE)
             self._dugme(w // 2 - 70, yy, 140, 30, 'at_indir', False)
 
+    _KARTLAR = (('', 'Tumu'), ('cyd', 'CYD'), ('nodemcu', '8266'),
+                ('oled', 'OLED'))
+    _KATLAR = (('', 'Tumu'), ('led', 'LED'), ('sicaklik', 'Sicaklik'),
+               ('isik', 'Isik'), ('hareket', 'Hareket'), ('ekran', 'Ekran'),
+               ('dokunmatik', 'Dokunmatik'), ('buton', 'Buton'),
+               ('ag', 'Ag/HTTP'), ('ble', 'BLE'), ('ses', 'Ses'),
+               ('motor', 'Motor/role'), ('depolama', 'SD'),
+               ('haberlesme', 'I2C/SPI'), ('oyun', 'Oyun'), ('arac', 'Arac'),
+               ('egitim', 'Egitim'))
+
+    def _at_cip(self, tur, deger):
+        """Filtre ekraninda tek cipi ciz (secim degisince yalniz o ikisi)."""
+        x, y, w, h, yazi = self.at['cipler'][(tur, deger)]
+        secili = self.at['f_' + tur] == deger
+        renk = KEHRIBAR if secili else SATIR
+        yuvarlak(self.d, x, y, w, h, renk)
+        yaz_orta(self.d, yazi, x + w // 2, y + h // 2 - 4,
+                 ZEMIN if secili else YAZI, renk)
+
+    def _at_filtre(self):
+        d = self.d
+        w, h = d.width, d.height
+        a = self.at
+        a['cipler'] = {}
+        y = BAR_H + 4
+        cw = (w - 8) // 4
+        for i, (k, ad) in enumerate(self._KARTLAR):
+            a['cipler'][('kart', k)] = (4 + i * cw, y, cw - 4, 24, ad)
+        y += 30
+        kol = 3 if w > h else 2
+        cw = (w - 8) // kol
+        satir = (len(self._KATLAR) + kol - 1) // kol
+        ch = min(26, (h - y - 40) // satir)
+        for i, (k, ad) in enumerate(self._KATLAR):
+            a['cipler'][('kat', k)] = (4 + (i % kol) * cw, y + (i // kol) * ch,
+                                       cw - 4, ch - 3, ad)
+        for (tur, deger), (x, yy, cw2, ch2, _) in a['cipler'].items():
+            self._at_cip(tur, deger)
+            self._dugme(x, yy, cw2, ch2, 'at_sec', (tur, deger))
+        yy = h - 34
+        yuvarlak(d, w // 2 - 70, yy, 140, 30, NANE)
+        yaz_orta(d, 'Goster', w // 2, yy + 11, ZEMIN, NANE)
+        self._dugme(w // 2 - 70, yy, 140, 30, 'at_uygula', None)
+
     _KLAVYE = ('1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm')
 
     def _at_klavye(self):
@@ -1355,9 +1409,23 @@ class Kabuk:
             a['sira'] = sira[(sira.index(a['sira']) + 1) % len(sira)]
             a['sayfa'] = 1
             self._at_getir()
-        elif e == 'at_kart':
-            a['kart'] = '' if a['kart'] else 'cyd'
+        elif e == 'at_suz':
+            a['f_kart'] = a['kart']
+            a['f_kat'] = a['kat']
+            a['mod'] = 'filtre'
+            self.ciz()
+        elif e == 'at_sec':
+            tur, deger = arg
+            eski = a['f_' + tur]
+            if eski != deger:
+                a['f_' + tur] = deger
+                self._at_cip(tur, eski)
+                self._at_cip(tur, deger)
+        elif e == 'at_uygula':
+            a['kart'] = a['f_kart']
+            a['kat'] = a['f_kat']
             a['sayfa'] = 1
+            a['mod'] = 'liste'
             self._at_getir()
         elif e == 'at_sayfa':
             a['sayfa'] = max(1, a['sayfa'] + arg)
