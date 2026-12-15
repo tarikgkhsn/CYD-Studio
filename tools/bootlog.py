@@ -19,8 +19,7 @@ p.dsrdtr = False
 p.rtscts = False
 # Hatlari port ACILMADAN once ayarla: pyserial varsayilani acilista RTS ve
 # DTR'yi kaldirir, asagidaki bilerek yapilan resetten once fazladan bir
-# darbe olur. (Flash/bootlog sonrasi panelin bazen gelmemesini COZMEDI;
-# bkz. docs/sorunlar.md 10.)
+# darbe olur.
 p.rts = False          # EN high  -> not held in reset
 p.dtr = False          # IO0 high -> normal boot
 p.open()

@@ -204,7 +204,15 @@ falls back to flash and logs it. Hidden on boards without an SD slot.
 
 **Screen shell (CYD only):** the board's own screen is a small desktop:
 Projects (▶/■, N/T/S chip, ★ run at boot), Tasks, Settings (brightness, screen
-sleep, touch click, rotation, CPU, reboot), Network, System, Log.
+sleep, touch click, rotation, CPU, reboot), Network, System, Log, Workshop,
+Sleep (turns the screen off now; a touch wakes it).
+**Workshop (on screen):** search the cyd.nuvaka.com Workshop (on-screen
+keyboard), sort by new/popular/downloads, filter CYD/all boards, open a project,
+**Download** or **Download+run**. Asks before overwriting a file of the same
+name. HTTPS with certificate verification (root certificates are in the
+firmware), clock from NTP. Measured: search ~2.7 s, 1.7 KB file ~3 s; ~8 KB DRAM
+during the request, released afterwards.
+
 **BOOT button = home.** No thread of its own; it hooks the server's idle turn
 (idle cost: one pin read). When your project calls `cyd.display()` /
 `cyd.touch()` the shell steps aside and stops reading touch; the home screen
@@ -235,10 +243,16 @@ If another CYD revision is off, set `dokunma_degis`, `dokunma_ters_x`,
 ## 7. Network
 
 Static IP `192.168.0.217/24`; fallback AP **CYD-Studio** / `cyd12345` →
-`192.168.4.1`. Normal mode: `http` ✅, `https` ❌ (✅ in Solo), raw sockets ✅,
+`192.168.4.1`. Normal mode: `http` ✅, `https` ✅ (dynamic TLS buffers, with the panel up), raw sockets ✅,
 NTP ✅, BLE in Solo. Large uploads: `requests` buffers the body in RAM — send
 in chunks over a raw socket (`ornek_sunucuya_yukle.py`, 9690 B verified with
 22 KB DRAM). Not available: camera module, WireGuard, Node.js/C#.
+
+When several access points broadcast the same network name (mesh, repeater)
+the board scans and joins the **strongest**. A WiFi watchdog checks every 5 s:
+it reconnects after a drop; if the link looks up but no traffic passes (NTP/DNS
+fail 3 times in a row) it marks that access point bad and moves to the next.
+Network events go straight to `/logs/ag.log` with timestamps (panel → Log → ag).
 
 ---
 

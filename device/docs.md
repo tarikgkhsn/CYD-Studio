@@ -195,7 +195,8 @@ düşer ve loga yazar. SD yuvası olmayan kartta kutu gizli.
 
 **Ekran kabuğu (yalnız CYD):** kartın kendi ekranı küçük bir masaüstü:
 Projeler (▶/■, N/T/S cipi, ★ açılışta çalışsın), Görevler, Ayarlar (parlaklık,
-ekran uykusu, dokunma sesi, yön, işlemci, yeniden başlat), Ağ, Sistem, Kayıt.
+ekran uykusu, dokunma sesi, yön, işlemci, yeniden başlat), Ağ, Sistem, Kayıt,
+Atölye, Uyku (ekranı hemen kapatır; dokununca açılır).
 **BOOT tuşu = ana ekran.** Kendi iş parçacığı yok, sunucunun boş turuna takılır
 (bostaki maliyet: bir pin okuması). Projen `cyd.display()` / `cyd.touch()`
 çağırınca kabuk çekilir, dokunmatiği okumaz; proje bitince ana ekran geri gelir.
@@ -205,6 +206,12 @@ Parlaklık **oto** seçilince ışık sensöründen (LDR, GPIO34) 3 sn'de bir ay
 Ayarlar 2. sayfa: **Depolama** (otomatik/flash/SD), **Projeleri taşı**,
 **Web paneli** aç/kapa (soket kapanır, DRAM boşalır; ekran ve USB köprüsü
 çalışır), **WiFi** aç/kapa.
+
+**Atölye (ekrandan):** cyd.nuvaka.com Atölye'sinde ara (ekran klavyesi),
+yeni/popüler/indirilen sırala, CYD/tüm kartlar süz, projeyi aç, **İndir** ya da
+**İndir+çalıştır**. Aynı adlı dosya varsa önce sorar. HTTPS sertifika
+doğrulamalı (kök sertifikalar firmware'de), saat NTP'den gelir. Ölçüldü: arama
+~2,7 sn, 1,7 KB dosya ~3 sn; istek sırasında ~8 KB DRAM, sonra geri bırakılır.
 
 **Açılış (★) kuralları** — panel ve ekran aynı kuralları uygular, ihlalde ne
 yapılacağını sorar:
@@ -226,10 +233,16 @@ Başka bir CYD sürümünde kayarsa `config.json`: `dokunma_degis`,
 ## 7. Ağ
 
 Statik IP `192.168.0.217/24`; bağlanamazsa **CYD-Studio** / `cyd12345` AP'si
-→ `192.168.4.1`. Normal modda `http` ✅, `https` ❌ (Solo'da ✅), ham soket ✅,
+→ `192.168.4.1`. Normal modda `http` ✅, `https` ✅ (dinamik TLS tamponu, panel açıkken), ham soket ✅,
 NTP ✅, BLE Solo'da. Büyük dosya: `requests` gövdeyi RAM'e alır — ham soketle
 parça parça (`ornek_sunucuya_yukle.py`, 22 KB DRAM'le 9690 B doğrulandı).
 Yok: kamera modülü, WireGuard, Node.js/C#.
+
+Aynı ağ adını yayınlayan birden çok erişim noktası varsa (mesh, tekrarlayıcı)
+kart tarar ve **en güçlüsüne** bağlanır. WiFi bekçisi 5 sn'de bir bakar: kopunca
+yeniden bağlanır; bağlı görünüp trafik geçmiyorsa (NTP/DNS üst üste 3 kez
+başarısız) o noktayı kötü sayar ve bir sonrakine geçer. Ağ olayları zaman
+damgasıyla `/logs/ag.log`'a hemen yazılır (panel → Kayıt → ag).
 
 ---
 

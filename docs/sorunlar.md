@@ -172,20 +172,24 @@ tampon üst sınırı 16 KB kaldı: büyük kayıt gönderen HTTPS sunucuları b
 **Doğrulama:** Panel + kabuk açıkken TLS'li MQTT bağlantısı ~5 KB DRAM tuttu
 (önce ~29 KB ve bağlanamıyordu), 10 dk kopmadı, broker yeniden başlayınca döndü.
 
-## 10. Flash'tan sonra panel cevap vermiyor (açık)
+## 10. Yeniden başlatmadan sonra kart ağdan düşüyor (çözüldü)
 
-**Belirti:** `esptool ... --after hard-reset write-flash` sonrası kart ağda
-(ping var) ama panel 90 sn'den uzun süre cevap vermiyor. `tools/bootlog.py` ile
-yeniden başlatınca düzeliyor. Gün içinde bir-iki kez seri port işlemlerinden
-sonra da görüldü.
+**Belirti:** Flash ya da `tools/bootlog.py` ile yeniden başlatmadan sonra
+(3 denemede 1-2) panel açılmıyor, ping yok, AP moduna da düşmemiş. Kendiliğinden
+düzelmiyor.
 
-**Bilinen:** Kart yükleme modunda değil, IP çakışması yok (ARP'de kartın MAC'i),
-açılış logu normal. Sebep henüz bulunamadı; seri port açılınca kart
-sıfırlandığı için o andaki durum okunamıyor.
+**Sebep:** Seri port yüzünden değilmiş. Evde aynı ağ adını yayınlayan 3 erişim
+noktası var; kart açılışta ilk bulduğuna bağlanıyordu. Uzaktaki tekrarlayıcıya
+(-67 dBm, kanal 11) düşünce WiFi "bağlı" görünüyor, IP alınıyor ama trafik
+geçmiyordu (NTP -202, DNS yok). Bunu bulmak için ağ olaylarını zaman damgasıyla
+flash'a hemen yazan bir günlük (`/logs/ag.log`) eklendi; kart sonradan
+açıldığında o anki durum okunabildi.
 
-Aynı durum `tools/bootlog.py` ile yeniden başlatmadan sonra da görüldü (3 denemede 1-2). O anda kart ağda yok (ping yok) ve AP moduna da düşmemiş (`CYD-Studio` ağı yok). Denenip sebep olmadığı görülenler: port açılmadan hatları ayarlamak, `stty -hupcl`. Port açılınca kart sıfırlandığı için o anki durum okunamıyor.
-
-**Geçici çözüm:** Seri portu hatlar önceden ayarlanmış olarak açıp kapatmak (kart bu yoldan her seferinde düzgün açıldı) ya da RESET'e basmak.
+**Çözüm:** `netmgr` bağlanmadan önce tarayıp en güçlü erişim noktasına (BSSID)
+bağlanıyor. WiFi bekçisi 5 sn'de bir bakıyor: kopunca yeniden bağlanıyor, bağlı
+görünüp NTP/DNS üst üste 3 kez başarısız olursa o noktayı kötü sayıp bir
+sonrakine geçiyor. Doğrulama: art arda 6 yeniden başlatmada 6'sında da panel
+açıldı, hepsinde en güçlü noktaya bağlandı.
 
 ---
 

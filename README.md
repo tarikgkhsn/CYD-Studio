@@ -54,7 +54,8 @@ build for every change.
   | **S** Solo | Panel shuts down, board reboots, one project gets all the RAM; RESET brings the panel back | BLE, HTTPS |
 
 - **Screen shell (CYD)**: the touch screen is a small OS desktop: app tiles
-  (Projects, Tasks, Settings, Network, System, Log), start/stop projects, pick
+  (Projects, Tasks, Settings, Network, System, Log, Workshop, Sleep), search and
+  download from the Workshop on the screen, start/stop projects, pick
   modes and boot projects, brightness (automatic from the light sensor),
   screen sleep, storage and moving projects, web panel / WiFi on-off.
   BOOT button = home. No thread of its own; idle cost is one pin read.

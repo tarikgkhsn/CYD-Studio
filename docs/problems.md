@@ -183,19 +183,24 @@ working. `netmgr` sets the clock from NTP after WiFi connects.
 (before: ~29 KB and it could not connect), ran 10 min without a drop, and came
 back after a broker restart.
 
-## 10. Panel does not answer after flashing (open)
+## 10. The board drops off the network after a restart (solved)
 
-**Symptom:** After `esptool ... --after hard-reset write-flash` the board is on
-the network (ping works) but the panel does not answer for over 90 s. A restart
-with `tools/bootlog.py` fixes it. Seen once or twice a day after serial port use.
+**Symptom:** After flashing or a restart with `tools/bootlog.py` (1-2 of 3
+tries) the panel does not come up, no ping, and no fallback AP. It does not
+recover by itself.
 
-**Known:** The board is not in download mode, there is no IP conflict (ARP shows
-the board's MAC), the boot log is normal. Cause not found yet; opening the serial
-port resets the board, so the state at that moment cannot be read.
+**Cause:** Not the serial port. Three access points at home broadcast the same
+network name, and the board joined whichever it found first. On the far
+repeater (-67 dBm, channel 11) WiFi showed "connected" and an IP, but no traffic
+passed (NTP -202, no DNS). To find this, a log that writes network events with
+timestamps straight to flash (`/logs/ag.log`) was added, so the state could be
+read once the board came back.
 
-The same happens after a restart with `tools/bootlog.py` (1-2 of 3 tries). At that moment the board is off the network (no ping) and has not fallen back to AP mode (no `CYD-Studio` network). Tried and ruled out: setting the lines before opening the port, `stty -hupcl`. Opening the port resets the board, so the state at that moment cannot be read.
-
-**Workaround:** Open and close the serial port with the lines set beforehand (the board came up cleanly every time this way) or press RESET.
+**Fix:** `netmgr` scans before connecting and joins the strongest access point
+(BSSID). A WiFi watchdog checks every 5 s: it reconnects after a drop, and if
+the link looks up but NTP/DNS fail 3 times in a row it marks that access point
+bad and moves to the next. Verified: 6 restarts in a row, the panel came up
+every time, always on the strongest access point.
 
 ---
 

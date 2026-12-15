@@ -53,7 +53,7 @@ kartta 520 KB var); C/C++ ve .NET nanoFramework her değişiklikte PC'de derleme
 
 - **Ekran kabuğu (CYD)**: kartın dokunmatik ekranı küçük bir işletim sistemi
   masaüstü: uygulama kutucukları (Projeler, Görevler, Ayarlar, Ağ, Sistem,
-  Kayıt), proje başlat/durdur, mod ve açılış seçimi, parlaklık (ışık sensörüyle
+  Kayıt, Atölye, Uyku), Atölye'den ekrandan arama ve indirme, proje başlat/durdur, mod ve açılış seçimi, parlaklık (ışık sensörüyle
   otomatik), ekran uykusu, depolama ve proje taşıma, web paneli / WiFi aç-kapa.
   BOOT tuşu ana ekran. Kendi iş parçacığı yok; boştayken maliyeti bir pin okuması.
 - **Açılış (★) kuralları**: solo proje açılışta tek başına çalışır, açılışta en

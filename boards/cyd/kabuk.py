@@ -35,6 +35,8 @@ GOK = _c(181, 212, 244)
 PEMBE = _c(244, 192, 209)
 SEFTALI = _c(245, 196, 179)
 MERCAN = _c(240, 149, 149)
+LIMON = _c(226, 236, 160)
+BULUT = _c(196, 206, 232)
 BEYAZ = 0xFFFF
 
 BAR_H = 22
@@ -50,6 +52,9 @@ _I_SISTEM = b'\x00\x00\x04\x90\x04\x90\x1f\xf8\x10\x08w\xee\x14(t.\x14(w\xee\x10
 _I_KAYIT = b'\x00\x00\x00\x00\xff\xff\x80\x01\xb0\x01\x98\x01\x8c\x01\x98\x01\xb0\x01\x81\xf9\x80\x01\xff\xff\x00\x00\x00\x00\x00\x00\x00\x00'
 
 # (ekran, baslik, ikon, renk)
+_I_ATOLYE = b'\x00\x00\x01\x80\x01\x80\x01\x80\x01\x80\x11\x88\x19\x98\x0f\xf0\x07\xe0\x03\xc0\x01\x80\x00\x00`\x06`\x06\x7f\xfe\x00\x00'
+_I_UYKU = b'\x00\x00\x03\xe0\x0e\x00\x18\x000\x000\x00`\x00`\x00`\x00`\x000\x080\x18\x1cp\x0f\xe0\x03\x80\x00\x00'
+
 UYGULAMALAR = (
     ('projeler', 'Projeler', _I_PROJE, NANE),
     ('gorevler', 'Gorevler', _I_GOREV, KEHRIBAR),
@@ -57,6 +62,8 @@ UYGULAMALAR = (
     ('ag', 'Ag', _I_AG, GOK),
     ('sistem', 'Sistem', _I_SISTEM, PEMBE),
     ('kayit', 'Kayit', _I_KAYIT, SEFTALI),
+    ('atolye', 'Atolye', _I_ATOLYE, LIMON),
+    ('uyku', 'Uyku', _I_UYKU, BULUT),
 )
 
 _MOD_HARF = {'normal': 'N', 'thread': 'T', 'solo': 'S'}
@@ -128,6 +135,23 @@ def yaz_orta(d, s, cx, y, renk, zemin, olcek=1):
 def kisa(s, n):
     s = str(s)
     return s if len(s) <= n else s[:n - 1] + '~'
+
+
+_TR = {'ı': 'i', 'İ': 'I', 'ş': 's', 'Ş': 'S', 'ğ': 'g', 'Ğ': 'G', 'ü': 'u',
+       'Ü': 'U', 'ö': 'o', 'Ö': 'O', 'ç': 'c', 'Ç': 'C', 'â': 'a', 'î': 'i',
+       'û': 'u', '—': '-', '–': '-', '’': "'", '“': '"', '”': '"', '…': '...'}
+
+
+def ascii_yap(s):
+    """Yerlesik 8x8 yazi tipi yalniz ASCII: Turkce harfleri karsiliklarina,
+    bilinmeyenleri '?' yapar (Atolye basliklari Turkce)."""
+    out = []
+    for c in str(s):
+        if ord(c) < 128:
+            out.append(c)
+        else:
+            out.append(_TR.get(c, '?'))
+    return ''.join(out)
 
 
 def sure(sn):
@@ -276,6 +300,9 @@ class Kabuk:
         self.bar_imza = None
         self.liste = []
         self.bekleyen_tost = None
+        # Atolye: arama, sayfa, son cevap (yeniden cizimde tekrar cekilmez)
+        self.at = {'q': '', 'kart': 'cyd', 'sira': 'new', 'sayfa': 1,
+                   'veri': None, 'hata': None, 'detay': None, 'mod': 'liste'}
         self._ev = False
         self._ev_ms = 0
         try:
@@ -492,8 +519,18 @@ class Kabuk:
 
     # ------------------------------------------------------------ cizim
     def git(self, ekran):
+        if ekran == 'uyku':               # ekrani simdi kapat; dokununca uyanir
+            self.ekran = 'ana'
+            self.uyku = 2
+            cyd.backlight(False)
+            return
         self.ekran = ekran
         self.sayfa = 0
+        if ekran == 'atolye':
+            self.at['mod'] = 'liste'
+            if self.at['veri'] is None:
+                self._at_getir()
+                return
         self.ciz()
 
     def ciz(self):
@@ -505,7 +542,12 @@ class Kabuk:
         d.fill_rect(0, BAR_H, d.width, d.height - BAR_H, ZEMIN)
         self._bar()
         if self.ekran != 'ana':          # bardaki '< Baslik' geri dugmesi
-            self._dugme(0, 0, len(self._baslik()) * 8 + 34, BAR_H, 'git', 'ana')
+            if self.ekran == 'atolye' and self.at['mod'] != 'liste':
+                self._dugme(0, 0, len(self._baslik()) * 8 + 34, BAR_H,
+                            'at_geri', None)
+            else:
+                self._dugme(0, 0, len(self._baslik()) * 8 + 34, BAR_H,
+                            'git', 'ana')
         getattr(self, '_e_' + self.ekran, self._e_ana)()
         if self.diyalog:
             self._diyalog_ciz()
@@ -583,7 +625,7 @@ class Kabuk:
     def _e_ana(self):
         d = self.d
         w, h = d.width, d.height
-        kol = 3 if w > h else 2
+        kol = 4 if w > h else 2
         sat = (len(UYGULAMALAR) + kol - 1) // kol
         bos = 10
         tw = (w - bos * (kol + 1)) // kol
@@ -958,6 +1000,8 @@ class Kabuk:
                 self._yildizla(arg)
         elif e == 'ayar':
             self._ayar(arg)
+        elif e.startswith('at_'):
+            self._at_eylem(e, arg)
 
     # ------------------------------------------- acilis (yildiz) kurallari
     def _kural_sor(self, r, sonra, ad, mod=None):
@@ -1046,6 +1090,8 @@ class Kabuk:
             self._tasi(arg)
         elif eylem == 'wifi_kapat':
             self._wifi(False)
+        elif eylem == 'at_ustune':
+            self._at_indir(arg, sor=False)
         elif eylem == 'kabuk_kapat':
             self.ayar.save(splash=False)
             self._veda('Ekran kabugu kapatildi')
@@ -1119,6 +1165,249 @@ class Kabuk:
         self.mgr.system(msg)
         self.ciz()
         self.tost(kisa_msg, renk)
+
+
+    # atolye ------------------------------------------------------------
+    # cyd.nuvaka.com Atolye'si: ara, listele, indir. Ag istegi bloke eder
+    # (~2 sn, ekranda "Yukleniyor..."); cevap saklanir, yeniden cizim
+    # tekrar cekmez. Modul (atolye.py) yalniz bu ekran acilinca yuklenir.
+    _SIRA = (('new', 'yeni'), ('top', 'populer'), ('downloads', 'indirilen'))
+
+    def _at_getir(self):
+        import atolye
+        a = self.at
+        self._bekle_ekrani('Yukleniyor...')
+        try:
+            a['veri'] = atolye.ara(a['q'], a['kart'], a['sira'], a['sayfa'])
+            a['hata'] = None
+        except Exception as e:
+            a['veri'] = None
+            a['hata'] = str(e) or type(e).__name__
+        gc.collect()
+        self.ciz()
+
+    def _e_atolye(self):
+        m = self.at['mod']
+        if m == 'klavye':
+            return self._at_klavye()
+        if m == 'detay':
+            return self._at_detay()
+        d = self.d
+        w, h = d.width, d.height
+        a = self.at
+        # ust satir: arama, siralama, kart suzgeci
+        y = BAR_H + 4
+        ara = 'ara: ' + (ascii_yap(a['q']) if a['q'] else 'tumu')
+        bw = w - 156
+        yuvarlak(d, 6, y, bw, 26, CIZGI)
+        d.text(kisa(ara, bw // 8 - 1), 12, y + 9, YAZI, CIZGI)
+        self._dugme(6, y, bw, 26, 'at_ara', None)
+        sira = dict(self._SIRA)[a['sira']]
+        yuvarlak(d, w - 146, y, 82, 26, LAVANTA)
+        yaz_orta(d, sira, w - 105, y + 9, ZEMIN, LAVANTA)
+        self._dugme(w - 146, y, 82, 26, 'at_sira', None)
+        kart = 'CYD' if a['kart'] else 'tum'
+        yuvarlak(d, w - 58, y, 52, 26, KEHRIBAR)
+        yaz_orta(d, kart, w - 32, y + 9, ZEMIN, KEHRIBAR)
+        self._dugme(w - 58, y, 52, 26, 'at_kart', None)
+        y += 32
+        if a['hata']:
+            yaz_orta(d, 'Atolye\'ye ulasilamadi', w // 2, y + 30, MERCAN, ZEMIN)
+            for i, sat in enumerate(sar(ascii_yap(a['hata']), w // 8 - 2, 2)):
+                yaz_orta(d, sat, w // 2, y + 50 + i * 12, SOLUK, ZEMIN)
+            yuvarlak(d, w // 2 - 60, y + 90, 120, 30, NANE)
+            yaz_orta(d, 'Tekrar dene', w // 2, y + 101, ZEMIN, NANE)
+            self._dugme(w // 2 - 60, y + 90, 120, 30, 'at_tekrar', None)
+            return
+        v = a['veri'] or {}
+        ogeler = v.get('items') or []
+        if not ogeler:
+            yaz_orta(d, 'Sonuc yok', w // 2, y + 40, YAZI, ZEMIN, 2)
+            return
+        for o in ogeler[:4]:
+            d.fill_rect(0, y, w, SATIR_H - 2, SATIR)
+            d.text(kisa(ascii_yap(o.get('title', '')), (w - 70) // 8), 10, y + 6,
+                   YAZI, SATIR)
+            yazar = (o.get('author') or {}).get('name') or ''
+            alt = '%d dosya  %s' % (o.get('files', 0), ascii_yap(yazar))
+            d.text(kisa(alt, (w - 70) // 8), 10, y + 19, SOLUK, SATIR)
+            sag = '%dx' % o.get('downloads', 0)
+            d.text(sag, w - len(sag) * 8 - 10, y + 12, NANE, SATIR)
+            self._dugme(0, y, w, SATIR_H, 'at_ac', o.get('slug'))
+            y += SATIR_H
+        toplam = v.get('total', 0)
+        sayfa_sayisi = max(1, (toplam + 3) // 4)
+        yy = h - 34
+        yaz_orta(d, '%d/%d' % (a['sayfa'], sayfa_sayisi), w // 2, yy + 11, SOLUK,
+                 ZEMIN)
+        if a['sayfa'] > 1:
+            yuvarlak(d, 8, yy, 84, 28, CIZGI)
+            d.text('< once', 18, yy + 10, YAZI, CIZGI)
+            self._dugme(0, yy - 4, 100, 34, 'at_sayfa', -1)
+        if a['sayfa'] < sayfa_sayisi:
+            yuvarlak(d, w - 92, yy, 84, 28, CIZGI)
+            d.text('sonra >', w - 84, yy + 10, YAZI, CIZGI)
+            self._dugme(w - 100, yy - 4, 100, 34, 'at_sayfa', 1)
+
+    def _at_detay(self):
+        d = self.d
+        w, h = d.width, d.height
+        p = self.at['detay'] or {}
+        y = BAR_H + 6
+        for sat in sar(ascii_yap(p.get('title', '')), w // 8 - 2, 2):
+            d.text(sat, 10, y, YAZI, ZEMIN)
+            y += 12
+        yazar = (p.get('author') or {}).get('name') or 'anonim'
+        d.text(kisa('%s  %dx indirildi' % (ascii_yap(yazar), p.get('downloads', 0)),
+                    w // 8 - 2), 10, y + 2, SOLUK, ZEMIN)
+        y += 18
+        for sat in sar(ascii_yap(p.get('description') or ''), w // 8 - 2, 4):
+            d.text(sat, 10, y, SOLUK, ZEMIN)
+            y += 11
+        y += 4
+        dosyalar = p.get('files') or []
+        for f in dosyalar[:4]:
+            d.text(kisa('- %s (%d B)' % (ascii_yap(f.get('name', '')),
+                                          f.get('size', 0)), w // 8 - 2),
+                   10, y, NANE, ZEMIN)
+            y += 11
+        yy = h - 36
+        if len([f for f in dosyalar if f.get('name', '').endswith('.py')]) == 1:
+            bw = (w - 30) // 2
+            yuvarlak(d, 10, yy, bw, 30, NANE)
+            yaz_orta(d, 'Indir', 10 + bw // 2, yy + 11, ZEMIN, NANE)
+            self._dugme(10, yy, bw, 30, 'at_indir', False)
+            yuvarlak(d, 20 + bw, yy, bw, 30, KEHRIBAR)
+            yaz_orta(d, 'Indir+calistir', 20 + bw + bw // 2, yy + 11, ZEMIN,
+                     KEHRIBAR)
+            self._dugme(20 + bw, yy, bw, 30, 'at_indir', True)
+        else:
+            yuvarlak(d, w // 2 - 70, yy, 140, 30, NANE)
+            yaz_orta(d, 'Indir (%d dosya)' % len(dosyalar), w // 2, yy + 11,
+                     ZEMIN, NANE)
+            self._dugme(w // 2 - 70, yy, 140, 30, 'at_indir', False)
+
+    _KLAVYE = ('1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm')
+
+    def _at_klavye(self):
+        d = self.d
+        w, h = d.width, d.height
+        y = BAR_H + 4
+        yuvarlak(d, 6, y, w - 12, 26, CIZGI)
+        d.text(kisa(self.at.get('yaz', '') + '_', w // 8 - 3), 12, y + 9, YAZI,
+               CIZGI)
+        y += 32
+        tw = (w - 4) // 10
+        th = (h - y - 40) // 4
+        for i, sira in enumerate(self._KLAVYE):
+            x = 2 + (10 - len(sira)) * tw // 2
+            for c in sira:
+                yuvarlak(d, x + 1, y + 1, tw - 2, th - 2, SATIR)
+                d.text(c, x + tw // 2 - 4, y + th // 2 - 4, YAZI, SATIR)
+                self._dugme(x, y, tw, th, 'at_tus', c)
+                x += tw
+            y += th
+        y += 2
+        bw = (w - 16) // 3
+        for i, (yazi, eylem, renk) in enumerate((('sil', 'at_sil', MERCAN),
+                                                 ('bosluk', 'at_bosluk', CIZGI),
+                                                 ('Ara', 'at_tamam', NANE))):
+            x = 4 + i * (bw + 4)
+            yuvarlak(d, x, y, bw, 32, renk)
+            yaz_orta(d, yazi, x + bw // 2, y + 12, ZEMIN if renk != CIZGI else YAZI,
+                     renk)
+            self._dugme(x, y, bw, 32, eylem, None)
+
+    def _at_eylem(self, e, arg):
+        a = self.at
+        if e == 'at_ara':
+            a['yaz'] = a['q']
+            a['mod'] = 'klavye'
+            self.ciz()
+        elif e == 'at_tus':
+            if len(a.get('yaz', '')) < 30:
+                a['yaz'] = a.get('yaz', '') + arg
+            self.ciz()
+        elif e == 'at_bosluk':
+            a['yaz'] = a.get('yaz', '') + ' '
+            self.ciz()
+        elif e == 'at_sil':
+            a['yaz'] = a.get('yaz', '')[:-1]
+            self.ciz()
+        elif e == 'at_tamam':
+            a['q'] = a.get('yaz', '').strip()
+            a['sayfa'] = 1
+            a['mod'] = 'liste'
+            self._at_getir()
+        elif e == 'at_sira':
+            sira = [k for k, _ in self._SIRA]
+            a['sira'] = sira[(sira.index(a['sira']) + 1) % len(sira)]
+            a['sayfa'] = 1
+            self._at_getir()
+        elif e == 'at_kart':
+            a['kart'] = '' if a['kart'] else 'cyd'
+            a['sayfa'] = 1
+            self._at_getir()
+        elif e == 'at_sayfa':
+            a['sayfa'] = max(1, a['sayfa'] + arg)
+            self._at_getir()
+        elif e == 'at_tekrar':
+            self._at_getir()
+        elif e == 'at_geri':
+            a['mod'] = 'liste'
+            self.ciz()
+        elif e == 'at_ac':
+            import atolye
+            self._bekle_ekrani('Yukleniyor...')
+            try:
+                a['detay'] = atolye.proje(arg)
+                a['detay'].setdefault('slug', arg)
+                a['mod'] = 'detay'
+                self.ciz()
+            except Exception as ex:
+                self.ciz()
+                self.tost('acilamadi: %s' % ex, MERCAN)
+        elif e == 'at_indir':
+            self._at_indir(arg, sor=True)
+
+    def _at_indir(self, calistir, sor=True):
+        import store
+        import os
+        p = self.at['detay'] or {}
+        dosyalar = p.get('files') or []
+        var = []
+        for f in dosyalar:
+            try:
+                os.stat(store.path(store.safe(f.get('name', ''))))
+                var.append(f.get('name'))
+            except Exception:
+                pass
+        if var and sor:
+            self.sor('Ustune yazilsin mi?', '%s zaten var. Atolye\'deki surumle '
+                     'degistirilsin mi?' % ', '.join(var), 'at_ustune', calistir)
+            return
+        import atolye
+        yazilan = []
+        for f in dosyalar:
+            try:
+                ad = store.safe(f.get('name', ''))
+                self._bekle_ekrani('Indiriliyor ' + kisa(ad, 14))
+                atolye.indir(p.get('slug'), f.get('id'), store.path(ad))
+                yazilan.append(ad)
+            except Exception as ex:
+                self.ciz()
+                self.tost('indirilemedi: %s' % ex, MERCAN)
+                return
+        gc.collect()
+        self.mgr.system('Atolye: %s indirildi (%s)' % (', '.join(yazilan),
+                                                      p.get('slug')))
+        py = [x for x in yazilan if x.endswith('.py')]
+        if calistir and len(py) == 1:
+            self.ekran = 'projeler'
+            self._calistir(py[0])
+            return
+        self.ciz()
+        self.tost('indirildi: %s' % kisa(', '.join(yazilan), 28), NANE)
 
     def _veda(self, mesaj):
         """Yeniden baslatma ekrani: acilis logosu (animasyonsuz, ~0.2 sn),

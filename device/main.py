@@ -130,6 +130,34 @@ def _sayac(yeni=None):
         return 0
 
 
+def _ag_bekcisi(srv):
+    """WiFi bekcisi: ~5 sn'de bir netmgr.bekci() (kopani yeniden baglar,
+    olaylari /logs/ag.log'a yazar). Bos tur kancasina takilir; _saglam_say
+    bundan SONRA takilmali ki kancayi geri verirken bunu korusun."""
+    if not hasattr(srv, 'bosta'):
+        return
+    try:
+        import netmgr
+        if not hasattr(netmgr, 'bekci'):
+            return
+    except Exception:
+        return
+    asil = srv.bosta
+    son = [time.ticks_ms()]
+
+    def bosta():
+        now = time.ticks_ms()
+        if time.ticks_diff(now, son[0]) > 5000:
+            son[0] = now
+            try:
+                netmgr.bekci()
+            except Exception as e:
+                print('ag bekcisi:', e)
+        if asil is not None:
+            asil()
+    srv.bosta = bosta
+
+
 def _saglam_say(srv):
     """Sunucu 20 sn bostayken calisabildiyse acilis saglam: sayaci sifirla.
     Bos tur kancasina (kabuk varsa onunla birlikte) bir kerelik takilir."""
@@ -201,6 +229,15 @@ def _boot():
     print('\n=== %s ===' % BANNER)
     _dram('acilis')
     _boot_tusu_kur()
+    try:
+        import machine
+        import netmgr
+        neden = {1: 'guc', 2: 'harici', 3: 'yazilim', 4: 'watchdog',
+                 5: 'derin uyku', 6: 'BROWNOUT'}.get(machine.reset_cause(),
+                                                    machine.reset_cause())
+        netmgr.gunluk('acilis (reset: %s)' % neden)
+    except Exception:
+        pass
     sayac = _sayac() + 1
     _sayac(sayac)
     guvenli = None
@@ -388,6 +425,7 @@ def _boot():
         print('web paneli kapali (ayar: web=false)')
     _dram('soket sonrasi')
     _kabuk_baslat(srv, mgr, guvenli)
+    _ag_bekcisi(srv)
     _saglam_say(srv)
     # Thread'siz kartta projeler sunucuyla ayni is parcaciginda kosar;
     # cyd.sleep() bu pompayla sunucuya tur verir. Thread'li kartta gereksiz.
