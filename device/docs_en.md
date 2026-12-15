@@ -183,6 +183,34 @@ Always SD; move projects flash ↔ SD (copies, verifies, deletes the source; not
 while a project runs). Live switch, no reset. With no card the 'sd' setting
 falls back to flash and logs it. Hidden on boards without an SD slot.
 
+**Screen shell (CYD only):** the board's own screen is a small desktop:
+Projects (▶/■, N/T/S chip, ★ run at boot), Tasks, Settings (brightness, screen
+sleep, touch click, rotation, CPU, reboot), Network, System, Log.
+**BOOT button = home.** No thread of its own; it hooks the server's idle turn
+(idle cost: one pin read). When your project calls `cyd.display()` /
+`cyd.touch()` the shell steps aside and stops reading touch; the home screen
+returns when the project ends. BOOT stops the project holding the screen,
+background projects keep running. With the boot screen off (`splash: false`)
+the shell does not start either.
+Brightness **oto** follows the light sensor (LDR, GPIO34) every 3 s. Settings page 2: **Storage**
+(auto/flash/SD), **Move projects**, **Web panel** on/off (closes the socket,
+frees DRAM; screen and USB bridge keep working), **WiFi** on/off.
+
+**Boot (★) rules**, applied by both the panel and the screen, which ask what
+to do on a conflict: a solo project runs **alone** at boot (no other ★ while
+it is starred); at most **2 thread** projects at boot (CYD; no threads on
+ESP8266); a starred solo project boots straight into solo.
+
+**Safe boot** (recover from a hanging ★ project without reinstalling): press
+BOOT while the screen says so (2 s) during boot; press BOOT while a solo
+project runs to come back with the panel; 3 boots in a row that do not run
+20 s healthy start in safe mode by themselves.
+
+This
+board's touch panel reads with swapped, inverted axes; the shell corrects it.
+If another CYD revision is off, set `dokunma_degis`, `dokunma_ters_x`,
+`dokunma_ters_y` (true/false) in `config.json`.
+
 ---
 
 ## 7. Network

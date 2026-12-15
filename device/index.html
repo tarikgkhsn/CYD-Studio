@@ -277,6 +277,14 @@ while not cyd.should_stop():
     </div>
     <div class="hint" id="dispNow">-</div>
   </div>
+  <div id="kabukBox" style="border-top:1px solid var(--line);margin:16px 0 0;padding-top:12px;display:none">
+    <b style="font-size:12.5px" data-t="kabukAyar"></b>
+    <div class="hint" style="margin-top:6px" data-t="kabukNot"></div>
+    <div class="row" style="margin-top:8px">
+      <div><button style="width:100%" onclick="kabukAyar(1)" data-t="kabukAc"></button></div>
+      <div><button style="width:100%" onclick="kabukAyar(0)" data-t="kabukKapat"></button></div>
+    </div>
+  </div>
   <div id="depoBox" style="border-top:1px solid var(--line);margin:16px 0 0;padding-top:12px">
     <b style="font-size:12.5px" data-t="depolamaAyar"></b>
     <div class="hint" style="margin-top:6px" id="depoNow">-</div>
@@ -374,7 +382,7 @@ calisan:'Çalışan',erisimNoktasi:'erişim noktası',wifiIstemci:'WiFi istemci'
 bleOk:'BLE ve HTTPS için yeterli',bleSolo:'BLE ~33 KB, TLS ~45 KB ister — <b>Solo</b> ile çalıştır',
 takildi:' takıldı',zorlaResetle:'zorla resetle',
 ssid:'WiFi adı (SSID)',sifre:'Şifre',sifreNot:'(boş = değiştirme)',statikIp:'Statik IP',statikNot:'(boş bırakırsan DHCP)',
-maske:'Alt ağ maskesi',gecit:'Ağ geçidi',ekranAyari:'Ekran ayarı',
+maske:'Alt ağ maskesi',gecit:'Ağ geçidi',ekranAyari:'Ekran ayarı',kabukAyar:'Ekran kabuğu (açılış ekranı)',kabukNot:'Kartın dokunmatik ekranındaki masaüstü. Kapalıyken ekran projelere boş kalır, ~7 KB RAM boşalır. Yeniden başlatınca geçerli.',kabukAc:'Açık',kabukKapat:'Kapalı',kabukKayit:'Kaydedildi, yeniden başlatınca geçerli',
 ekranNot:'Karta bakarak seç. Doğru ayarda <b>beyaz çerçeve dört kenara da değer</b> ve <b>kare kırmızı görünür</b>. Tıkladığın an ekrana uygulanır.',
 yon:'Yön',yon0:'0 yatay',yon1:'1 dikey',yon2:'2 yatay ters',yon3:'3 dikey ters',renkSirasi:'Renk sırası',
 bgr:'BGR (varsayılan)',rgb:'RGB (kare maviyse bunu seç)',testDeseni:'Test desenini tekrar çiz',ayariKaydet:'Bu ayarı kaydet',
@@ -391,8 +399,8 @@ resetleniyor:'kart yeniden başlatılıyor…',acilistaCalisacak:'açılışta �
 zorlaSor:'Cihaz zorla yeniden başlatılacak. Tüm projeler duracak. Devam?',projeDurduruluyor:' proje durduruluyor',
 resetSor:'Kart yeniden başlatılsın mı?',silSor:' silinsin mi?',silindi:'silindi',yeniAd:'Yeni ad:',
 yenidenAdlandirildi:'yeniden adlandırıldı',
-soloSor:' SOLO modda çalıştırılacak.\n\nKart yeniden başlar, web paneli AÇILMAZ — proje dahili RAM\'i tek başına alır.\n\nPaneli geri getirmek için karta RESET tuşuna bas.\n\nDevam?',
-wifiSor:'WiFi AÇIK kalsın mı?\n\nTAMAM  = WiFi açık  (~33 KB kalır — HTTP, MQTT için yeter)\nİPTAL  = WiFi kapalı (~77 KB kalır — BLE için bu gerekli)\n\nNot: WiFi kapalıysa karta ağdan erişemezsin, RESET ile geri gelir.',
+soloSor:' SOLO modda çalıştırılacak.\n\nKart yeniden başlar, web paneli AÇILMAZ — proje dahili RAM\'i tek başına alır.\n\nPaneli geri getirmek için kartın BOOT tuşuna bas (ya da RESET).\n\nDevam?',
+wifiSor:'WiFi AÇIK kalsın mı?\n\nTAMAM  = WiFi açık  (~33 KB kalır — HTTP, MQTT için yeter)\nİPTAL  = WiFi kapalı (~77 KB kalır — BLE için bu gerekli)\n\nNot: WiFi kapalıysa karta ağdan erişemezsin; BOOT ya da RESET ile panel geri gelir.',
 soloBas2:'solo modda başlatılıyor',wifiKapali:' (WiFi kapalı)',panelKapanacak:' — panel kapanacak',
 dosyaYuklendi:' dosya yüklendi',yuklenemedi:' yüklenemedi',logBos:'log boş',logKopyalandi:'log panoya kopyalandı (',karakter:' karakter)',
 kopyalanamadi:'kopyalanamadı — seçildi, Ctrl+C ile al',
@@ -430,7 +438,7 @@ calisan:'Running',erisimNoktasi:'access point',wifiIstemci:'WiFi client',dahiliF
 bleOk:'enough for BLE and HTTPS',bleSolo:'BLE needs ~33 KB, TLS ~45 KB — run with <b>Solo</b>',
 takildi:' stuck',zorlaResetle:'force reset',
 ssid:'WiFi name (SSID)',sifre:'Password',sifreNot:'(empty = keep)',statikIp:'Static IP',statikNot:'(empty = DHCP)',
-maske:'Netmask',gecit:'Gateway',ekranAyari:'Display setup',
+maske:'Netmask',gecit:'Gateway',ekranAyari:'Display setup',kabukAyar:'Screen shell (boot screen)',kabukNot:'The desktop on the board\'s touch screen. Off leaves the screen free for projects and frees ~7 KB RAM. Applies after a restart.',kabukAc:'On',kabukKapat:'Off',kabukKayit:'Saved, applies after a restart',
 ekranNot:'Look at the board. When it\'s right, the <b>white frame touches all four edges</b> and the <b>square looks red</b>. Applied the moment you click.',
 yon:'Rotation',yon0:'0 landscape',yon1:'1 portrait',yon2:'2 landscape flipped',yon3:'3 portrait flipped',renkSirasi:'Colour order',
 bgr:'BGR (default)',rgb:'RGB (pick if the square is blue)',testDeseni:'Redraw test pattern',ayariKaydet:'Save this setting',
@@ -447,8 +455,8 @@ resetleniyor:'board is restarting…',acilistaCalisacak:'runs at boot: ',acilist
 zorlaSor:'The board will be force-restarted. All projects stop. Continue?',projeDurduruluyor:' project(s) stopping',
 resetSor:'Restart the board?',silSor:' — delete?',silindi:'deleted',yeniAd:'New name:',
 yenidenAdlandirildi:'renamed',
-soloSor:' will run in SOLO mode.\n\nThe board restarts and the web panel does NOT open — the project gets internal RAM to itself.\n\nPress RESET on the board to get the panel back.\n\nContinue?',
-wifiSor:'Keep WiFi ON?\n\nOK      = WiFi on  (~33 KB left — enough for HTTP, MQTT)\nCANCEL  = WiFi off (~77 KB left — needed for BLE)\n\nNote: with WiFi off the board is unreachable over the network; RESET brings it back.',
+soloSor:' will run in SOLO mode.\n\nThe board restarts and the web panel does NOT open — the project gets internal RAM to itself.\n\nPress BOOT on the board to get the panel back (or RESET).\n\nContinue?',
+wifiSor:'Keep WiFi ON?\n\nOK      = WiFi on  (~33 KB left — enough for HTTP, MQTT)\nCANCEL  = WiFi off (~77 KB left — needed for BLE)\n\nNote: with WiFi off the board is unreachable over the network; BOOT or RESET brings the panel back.',
 soloBas2:'starting in solo mode',wifiKapali:' (WiFi off)',panelKapanacak:' — panel will close',
 dosyaYuklendi:' file(s) uploaded',yuklenemedi:' upload failed',logBos:'log is empty',logKopyalandi:'log copied (',karakter:' chars)',
 kopyalanamadi:'could not copy — selected, use Ctrl+C',
@@ -565,9 +573,11 @@ function syncBtns(){
     b.style.display=(mm==='thread'&&caps.threads===false)?'none':''}
 }
 $('modSeg').onclick=function(e){var b=e.target.closest('button');if(!b||b.disabled||!cur)return;setMod(cur,b.dataset.mod)};
-function setMod(n,m){
-  api('/api/mod?name='+encodeURIComponent(n)+'&mod='+m,{method:'POST'}).then(function(r){
-    if(r.ok){modlar=r.modlar||modlar;toast(t('modKaydedildi')+m+' — '+n,'g');paint();syncBtns()}else toast(r.error,'e')})}
+function setMod(n,m,zorla){
+  api('/api/mod?name='+encodeURIComponent(n)+'&mod='+m+(zorla?'&zorla=1':''),{method:'POST'}).then(function(r){
+    if(r.ok){modlar=r.modlar||modlar;toast(t('modKaydedildi')+m+' — '+n,'g');paint();syncBtns();status()}
+    else if(r.oneri&&!zorla&&confirm(r.error))setMod(n,m,1);
+    else toast(r.error,'e')})}
 
 /* ------------------------------------------------------------- log */
 function poll(){
@@ -709,11 +719,16 @@ function delFile(q){
       if(n===cur){cur=null;$('ed').value='';$('nm').textContent=t('dosyaYok');dirty=false}
       list();syncBtns()}
     else toast(r.error,'e')})}
-function toggleAuto(q,ev){
-  ev.stopPropagation();
+function toggleAuto(q,ev,zorla){
+  if(ev)ev.stopPropagation();
   var n=decodeURIComponent(q),on=(st.autostart||[]).indexOf(n)>=0?'0':'1';
-  api('/api/autostart?name='+q+'&on='+on,{method:'POST'}).then(function(r){
-    st.autostart=r.autostart;toast(on==='1'?(t('acilistaCalisacak')+n):(t('acilistanCikarildi')+n),'g');paint()})}
+  api('/api/autostart?name='+q+'&on='+on+(zorla?'&zorla=1':''),{method:'POST'}).then(function(r){
+    /* Kural ihlali (solo tek basina / thread siniri): sunucu ne yapacagini
+       soyluyor; onaylanirsa zorla=1 ile o degisiklik yapilip yildizlanir. */
+    if(!r.ok){if(r.oneri&&!zorla&&confirm(r.error))return toggleAuto(q,null,1);
+      st.autostart=r.autostart||st.autostart;toast(r.error,'e');paint();return}
+    st.autostart=r.autostart;toast(on==='1'?(t('acilistaCalisacak')+n):(t('acilistanCikarildi')+n),'g');
+    if(zorla){list();status()}paint()})}
 function force(){
   if(!confirm(t('zorlaSor')))return;
   api('/api/force',{method:'POST'}).catch(function(){});
@@ -944,6 +959,9 @@ function disp(r){dRot=r;applyDisp(0)}
 function setBgr(b){dBgr=b;applyDisp(0)}
 function dispTest(){applyDisp(0)}
 function dispSave(){applyDisp(1)}
+function kabukAyar(on){
+  fetch('/api/settings',{method:'POST',body:JSON.stringify({splash:!!on})}).then(function(r){return r.json()})
+    .then(function(r){r.ok?toast(t('kabukKayit'),'g'):toast(r.error,'e')}).catch(function(){})}
 function closeCfg(){$('mCfg').className='mask'}
 /* Depolama: projeler flash'ta mi SD'de mi. Canli gecis, reset yok. */
 function depoGoster(){
@@ -996,6 +1014,7 @@ api('/api/caps').then(function(r){
   gizle('bDoc',caps.docs!==false);
   try{syncBtns()}catch(e){}
   gizle('depoBox',caps.sd!==false);
+  gizle('kabukBox',!!caps.kabuk);
   if(caps.display===false){
     var r2=$('rotBtns');if(r2&&r2.parentNode)r2.parentNode.style.display='none';
   }

@@ -29,6 +29,7 @@ OZELLIKLER = {
     'wifi_config': True,
     'docs': True,
     'lite_ui': False,
+    'kabuk': True,         # dokunmatik ekran kabugu (kabuk.py) - sadece CYD
 }
 
 # ---------------------------------------------------------------- pin map
@@ -58,6 +59,9 @@ SPEAKER = 26
 
 _display = None
 _touch = None
+_ekran_proje = None    # ekrana en son cizen proje (kabuk buna bakip cekilir)
+_bl_pwm = None
+_parlak = 100
 _led = {}
 _ldr = None
 _spk = None
@@ -67,8 +71,11 @@ _spk = None
 def display(rotation=None, bgr=None):
     """ILI9341'i tembel olusturur. Varsayilanlar kayitli ayarlardan gelir,
     boylece arayuzden sectigin yon yeniden baslatmada da kalir."""
-    global _display
+    global _display, _ekran_proje
     warn_shared_display()
+    j = job_name()
+    if j:
+        _ekran_proje = j
     if _display is None:
         if rotation is None or bgr is None:
             try:
@@ -111,6 +118,12 @@ def test_pattern(label=''):
     return d
 
 
+# Ekran yonu -> dokunmatik surucusunun yonu. ili9341._ROT bu karta gore
+# olculup ayarlandi; dokunmatigin 1 ve 3 donusleri ona gore ters dusuyordu
+# (olculdu, 15 Ara 2026: dikeyde dort kose de caprazdakine gidiyordu).
+_DOKUNMA_YON = (0, 3, 2, 1)
+
+
 def touch(rotation=None):
     """XPT2046'yi ekran yonuyle eslesecek sekilde olusturur."""
     global _touch
@@ -121,13 +134,80 @@ def touch(rotation=None):
         spi = SoftSPI(baudrate=1000000, polarity=0, phase=0,
                       sck=Pin(TOUCH_SCK), mosi=Pin(TOUCH_MOSI),
                       miso=Pin(TOUCH_MISO))
+        # Bu kartta panelin X'i ekranin dikeyini, Y'si yatayini okuyor ve
+        # ikisi de ters (olculdu, 15 Ara 2026: sol ust ham ~3700/3700, sag
+        # alt ~450/350; Ayarlar'a basinca Ag/Sistem sinirina dusuyordu).
+        # Kosegen koseler eksen degisimini gostermez - yalniz ters cevirme
+        # yetmiyordu. Farkli CYD surumleri icin config.json'dan
+        # 'dokunma_degis' / 'dokunma_ters_x' / 'dokunma_ters_y'.
+        try:
+            import settings
+            sw = bool(settings.get('dokunma_degis', True))
+            tx = bool(settings.get('dokunma_ters_x', True))
+            ty = bool(settings.get('dokunma_ters_y', True))
+        except Exception:
+            sw = tx = ty = True
         _touch = XPT2046(spi, cs=Pin(TOUCH_CS), irq=Pin(TOUCH_IRQ, Pin.IN),
-                         width=d.width, height=d.height, rotation=rotation)
+                         width=d.width, height=d.height,
+                         rotation=_DOKUNMA_YON[rotation & 3],
+                         swap_xy=sw, invert_x=tx, invert_y=ty)
     return _touch
+
+
+class _PwmIsik:
+    """ILI9341.backlight() arka isigi bl(1)/bl(0) ile surer. PWM acilinca
+    pin yerine bu konur; boylece eski cagrilar parlakligi bozmaz."""
+
+    def __init__(self, pwm):
+        self.pwm = pwm
+
+    def __call__(self, v):
+        self.pwm.duty(_parlak * 1023 // 100 if v else 0)
 
 
 def backlight(on=True):
     display().backlight(on)
+
+
+def parlaklik(yuzde=None):
+    """Arka isik parlakligi, %5..100. %100'de PWM acilmaz (duz pin)."""
+    global _bl_pwm, _parlak
+    if yuzde is None:
+        return _parlak
+    _parlak = max(5, min(100, int(yuzde)))
+    d = display()
+    if _bl_pwm is None:
+        if _parlak >= 100:
+            d.backlight(True)
+            return _parlak
+        _bl_pwm = PWM(Pin(TFT_BL), freq=2000)
+        d.bl = _PwmIsik(_bl_pwm)
+    d.backlight(True)
+    return _parlak
+
+
+def ekran_projesi():
+    """Ekrana cizen proje (adi) ya da None. claim_display() de sayilir."""
+    o = display_owner()
+    if o and o != 'sistem':
+        return o
+    return _ekran_proje
+
+
+def ekran_birak(ad=None):
+    global _ekran_proje
+    if ad is None or _ekran_proje == ad:
+        _ekran_proje = None
+
+
+def touch_yon(rotation):
+    """Ekran donunce dokunmatigi da ayni yone cevirir."""
+    t = touch()
+    d = display()
+    t.rotation = _DOKUNMA_YON[rotation & 3]
+    t.width = d.width
+    t.height = d.height
+    return t
 
 
 # ---------------------------------------------------------------- rgb led
@@ -152,6 +232,19 @@ def light():
         _ldr = ADC(Pin(LDR))
         _ldr.atten(ADC.ATTN_11DB)
     return _ldr.read()
+
+
+def isik_mv():
+    """Isik sensoru, kalibre milivolt (buyudukce KARANLIK). light()'in
+    11 dB ayari oda isiginda dibe vuruyor (hep 0); 0 dB ile okur, sonra
+    11 dB'ye geri doner ki light() kullanan projeler etkilenmesin.
+    Olculdu (15 Ara 2026): oda isigi ~75 mV, sensor kapali ~135 mV."""
+    light()
+    _ldr.atten(ADC.ATTN_0DB)
+    try:
+        return sum(_ldr.read_uv() for _ in range(4)) // 4000
+    finally:
+        _ldr.atten(ADC.ATTN_11DB)
 
 
 def beep(freq=1000, ms=100, volume=512):
@@ -179,23 +272,11 @@ def mount_sd(path='/sd'):
     except OSError:
         pass
 
-    # Kart okuyucu VSPI'ye (slot 3) bagli. Slot 2'yi ASLA deneme - o HSPI,
-    # yani ekranin hatti; basarisiz bir deneme host'u kilitli birakir ve
-    # ekran bir daha acilmaz.
-    sd = None
-    try:
-        from machine import SDCard
-        sd = SDCard(slot=3, sck=Pin(SD_SCK), mosi=Pin(SD_MOSI),
-                    miso=Pin(SD_MISO), cs=Pin(SD_CS))
-        os.mount(sd, path)
-        return path
-    except Exception:
-        if sd is not None:
-            try:
-                sd.deinit()
-            except Exception:
-                pass
-
+    # machine.SDCard(slot=3) KULLANMA: MicroPython v1.28'de ekranin SPI(1)'i
+    # ile ayni donanim hattini istiyor (olculdu, 15 Ara 2026). Once SD
+    # baglaninca ekran 'SPI host already in use' veriyor, once ekran acilinca
+    # SDCard ESP_ERR_INVALID_STATE. sdcard.py + SPI(2) ikisiyle birlikte
+    # calisiyor.
     spi = None
     try:
         import sdcard

@@ -73,6 +73,7 @@ class ILI9341:
             bl.init(bl.OUT, value=1)
         self.bgr = bool(bgr)
         self._chunk = bytearray(1024)
+        self._chunk_renk = -1     # tampon hangi renkle dolu (tekrar doldurma)
         # Projects run concurrently; a window-then-data pair must not be
         # interleaved with another thread's drawing or the bus desyncs.
         self._lock = _thread.allocate_lock()
@@ -153,9 +154,20 @@ class ILI9341:
         with self._lock:
             self._window(x, y, w, h)
             buf = self._chunk
-            for i in range(0, len(buf), 2):
-                buf[i] = hi
-                buf[i + 1] = lo
+            if color != self._chunk_renk:
+                # 512 turluk Python dongusu yerine ikiye katlayarak kopyala;
+                # ayni renk tekrar gelirse (kabuk, kosesi yuvarlak kutular
+                # cizerken cok sik) hic doldurma yok.
+                mv = memoryview(buf)
+                buf[0] = hi
+                buf[1] = lo
+                n = 2
+                full = len(buf)
+                while n < full:
+                    k = min(n, full - n)
+                    mv[n:n + k] = mv[0:k]
+                    n += k
+                self._chunk_renk = color
             total = w * h * 2
             full = len(buf)
             self.dc(1)
@@ -252,9 +264,14 @@ class ILI9341:
         bhi, blo = bg >> 8, bg & 0xFF
         cx = int(x)
         y = int(y)
+        if y < 0 or y + cw > self.height:
+            return cx
         for ch in s:
             if cx + cw > self.width:
                 break
+            if cx < 0:                 # ekranin solunda kalan harf: atla
+                cx += cw
+                continue
             fb.fill(0)
             fb.text(ch, 0, 0, 1)
             i = 0
@@ -279,6 +296,27 @@ class ILI9341:
                 self._data(out)
             cx += cw
         return cx
+
+    def blit_akis(self, veri, x, y, w, h):
+        """Flash'taki (gomulu) RGB565 veriyi 1 KB parcalarla basar. SPI DMA
+        flash'tan okuyamaz; dogrudan blit gecici olarak tamamini DRAM'e
+        kopyalamaya calisirdi. Parcalar ekranin kendi tamponundan gecer."""
+        mv = memoryview(veri)
+        n = w * h * 2
+        buf = self._chunk
+        k = len(buf)
+        with self._lock:
+            self._chunk_renk = -1          # tampon artik renk dolgusu degil
+            self._window(int(x), int(y), int(w), int(h))
+            self.dc(1)
+            self.cs(0)
+            i = 0
+            while i < n:
+                m = min(k, n - i)
+                buf[:m] = mv[i:i + m]
+                self.spi.write(memoryview(buf)[:m])
+                i += m
+            self.cs(1)
 
     def blit(self, buf, x, y, w, h):
         with self._lock:

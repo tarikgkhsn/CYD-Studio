@@ -23,6 +23,17 @@ Example usage on ESP8266:
 from micropython import const
 import time
 
+# CYD Studio: blok erisimi kilitli. Proje thread'i SD'den kendi dosyasini
+# okurken sunucu thread'i de SD'ye os.stat yapinca iki SPI islemi yarida
+# ic ice geciyordu -> OSError(5) EIO -> panelde "dosya yok" (iki projeyi
+# ayni anda baslatinca, 15 Ara 2026). Kilit blok basina; maliyeti yok denecek
+# kadar az.
+try:
+    import _thread
+    _KILIT = _thread.allocate_lock()
+except ImportError:            # thread'siz kart: zaten ic ice gecemez
+    _KILIT = None
+
 
 _CMD_TIMEOUT = const(100)
 
@@ -251,6 +262,18 @@ class SDCard:
         self.spi.write(b"\xff")
 
     def readblocks(self, block_num, buf):
+        if _KILIT is None:
+            return self._readblocks(block_num, buf)
+        with _KILIT:
+            return self._readblocks(block_num, buf)
+
+    def writeblocks(self, block_num, buf):
+        if _KILIT is None:
+            return self._writeblocks(block_num, buf)
+        with _KILIT:
+            return self._writeblocks(block_num, buf)
+
+    def _readblocks(self, block_num, buf):
         # workaround for shared bus, required for (at least) some Kingston
         # devices, ensure MOSI is high before starting transaction
         self.spi.write(b"\xff")
@@ -281,7 +304,7 @@ class SDCard:
             if self.cmd(12, 0, skip1=True):
                 raise OSError(5)  # EIO
 
-    def writeblocks(self, block_num, buf):
+    def _writeblocks(self, block_num, buf):
         # workaround for shared bus, required for (at least) some Kingston
         # devices, ensure MOSI is high before starting transaction
         self.spi.write(b"\xff")

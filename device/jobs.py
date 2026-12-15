@@ -36,8 +36,22 @@ from runtime import HAS_THREADS, kilit, yetenekler, _thread, _tid
 # gorunurken 1,7 KB'lik JSON icin MemoryError). Tarayici saniyede bir
 # since=N ile artimli okur, gecmis zaten /logs/<proje>.log'da; 100 yeter.
 MAX_LOG = 100 if HAS_THREADS else 40
+# Kalici log: her satiri /logs'a da yazar (solo modda tek kayit). Kapatinca
+# flash'a yazma ve CPU yuku gider. Ikisi de ayardan, canli degistirilebilir
+# (CYD ekran kabugu: Ayarlar > Canli log / Kalici log). 100 satir ~10 KB heap
+# (olculdu, 15 Ara 2026).
+KALICI_LOG = True
+try:
+    import settings as _ayar
+    MAX_LOG = max(10, int(_ayar.get('log_satir', MAX_LOG)))
+    KALICI_LOG = bool(_ayar.get('kalici_log', True))
+except Exception:
+    pass
 NORMAL_MAX = yetenekler()['max_jobs']   # normal mod (ayni anda proje) - kart yetenegi
-MAX_THREAD = 4 if HAS_THREADS else 0    # thread modundaki proje siniri (DRAM)
+# Thread modundaki proje siniri. Her thread 10-15 KB dahili DRAM yigini
+# aliyor; CYD'de 2'si rahat, 3.su panelin soketini aclige itiyordu (README:
+# "2-3 thread" olculdu). ESP8266'da thread yok.
+MAX_THREAD = 2 if HAS_THREADS else 0
 GRACE_MS = 3000
 
 # Panel bu kadar sure nabiz vermezse calisan projeler durdurulur.
@@ -165,6 +179,80 @@ def donustur(path, hedef):
             else:
                 out.write('\n')
     return 'normal'
+
+
+# ------------------------------------------------- acilis (yildiz) kurallari
+# Sunucu (/api/autostart, /api/mod) ve CYD ekran kabugu AYNI kurallari
+# kullanir. Ihlalde sozluk doner: error (ne oldu), cakisan (hangi projeler),
+# oneri (onaylanirsa oneri_uygula ne yapacak). Uygunsa None.
+#   * solo proje acilista TEK BASINA calisir: yildizliyken baska yildiz olmaz
+#   * thread sayisi kart sinirini (MAX_THREAD) asamaz
+#   * normal sayisi NORMAL_MAX'i asamaz
+def kural_yildiz(ad, mod=None, auto=None):
+    import settings
+    if auto is None:
+        auto = settings.autostart_list()
+    m = mod or Manager.mod_bul(ad)
+    diger = [a for a in auto if a != ad]
+    if m == 'thread' and not HAS_THREADS:
+        return {'error': 'bu kartta thread modu yok (normal ya da solo)',
+                'cakisan': [ad], 'oneri': 'bu_normal'}
+    if m == 'solo':
+        if diger:
+            return {'error': '%s solo modda: acilista tek basina calisir, diger '
+                             'yildizli projeler calismaz (%s). Onlarin yildizi '
+                             'kaldirilsin mi?' % (ad, ', '.join(diger)),
+                    'cakisan': diger, 'oneri': 'yildiz_kaldir'}
+        return None
+    solo = [a for a in diger if Manager.mod_bul(a) == 'solo']
+    if solo:
+        return {'error': '%s acilista solo modda calisiyor; solo modu acikken '
+                         'baska proje acilista calisamaz. Onun solo modu '
+                         'kapatilsin mi?' % solo[0],
+                'cakisan': solo, 'oneri': 'solo_kapat'}
+    ayni = [a for a in diger if Manager.mod_bul(a) == m]
+    if m == 'thread' and len(ayni) >= MAX_THREAD:
+        return {'error': 'bu kartta acilista en fazla %d thread projesi olur '
+                         '(%s). %s normal modda yildizlansin mi?'
+                         % (MAX_THREAD, ', '.join(ayni), ad),
+                'cakisan': [ad], 'oneri': 'bu_normal'}
+    if m == 'normal' and len(ayni) >= NORMAL_MAX:
+        return {'error': 'acilista en fazla %d normal proje olur' % NORMAL_MAX,
+                'cakisan': [], 'oneri': None}
+    return None
+
+
+def kural_mod(ad, mod):
+    """Projenin modu degisirken: yildizliysa acilis kurallari gecerli."""
+    import settings
+    if mod == 'thread' and not HAS_THREADS:
+        return {'error': 'bu kartta thread modu yok (normal ya da solo)',
+                'cakisan': [], 'oneri': None}
+    auto = settings.autostart_list()
+    if ad not in auto:
+        return None
+    r = kural_yildiz(ad, mod, auto)
+    if r and r['oneri'] == 'bu_normal':
+        r['oneri'] = None          # 'normal yap' istegi geri almak olurdu
+        r['error'] = ('bu kartta acilista en fazla %d thread projesi olur'
+                      % MAX_THREAD)
+    return r
+
+
+def oneri_uygula(oneri, cakisan):
+    """Kullanici onaylayinca kural ihlalini cozen degisiklik."""
+    import settings
+    if oneri == 'yildiz_kaldir':
+        settings.save(autostart=[a for a in settings.autostart_list()
+                                 if a not in cakisan])
+    elif oneri in ('solo_kapat', 'bu_normal'):
+        modlar = dict(settings.get('modlar', {}) or {})
+        for a in cakisan:
+            modlar[a] = 'normal'
+        settings.save(modlar=modlar)
+    else:
+        return False
+    return True
 
 
 class Job:
@@ -542,10 +630,11 @@ class Manager:
                     del self._log[:len(self._log) - MAX_LOG]
             # Kalici kopya: RAM'deki log reset'te ucuyor, solo modda ise
             # panel hic acilmadigi icin kimse gormeden kayboluyordu.
-            try:
-                logstore.ekle(source, line)
-            except Exception:
-                pass
+            if KALICI_LOG:
+                try:
+                    logstore.ekle(source, line)
+                except Exception:
+                    pass
         try:
             print('[%s] %s' % (source, msg))
         except Exception:

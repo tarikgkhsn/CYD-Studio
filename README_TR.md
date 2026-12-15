@@ -15,6 +15,7 @@ kartta olmayan donanımın düğmelerini kendisi gizler.
 > English: [README.md](README.md)
 > Projeler için öğretici belge: [`docs/atolye_defteri.html`](docs/atolye_defteri.html) (Atölye Defteri, TR/EN).
 > Panelin **Doküman** düğmesinde gösterilen kart üstü belge: [`device/docs.md`](device/docs.md).
+> Yaşanan sorunlar ve çözümleri: [`docs/sorunlar.md`](docs/sorunlar.md).
 
 ---
 
@@ -22,7 +23,7 @@ kartta olmayan donanımın düğmelerini kendisi gizler.
 
 | Kart | İşlemci | Donanım | Firmware | Aynı anda proje |
 |---|---|---|---|---|
-| **CYD** (ESP32-2432S028R, "Cheap Yellow Display") | ESP32 | 320x240 ILI9341 ekran, XPT2046 dokunmatik, SD, RGB LED, LDR, hoparlör | **Özel imaj** (çekirdek dondurulmuş, sabit 96 KB heap, RAM diyeti) | 7 normal + 2-3 thread |
+| **CYD** (ESP32-2432S028R, "Cheap Yellow Display") | ESP32 | 320x240 ILI9341 ekran, XPT2046 dokunmatik, SD, RGB LED, LDR, hoparlör | **Özel imaj** (çekirdek dondurulmuş, sabit 96 KB heap, RAM diyeti) | 7 normal + 2 thread |
 | **NodeMCU** | ESP8266 | dahili LED, A0 analog | **Özel imaj** (çekirdek dondurulmuş, asyncio) | 3 normal (thread yok) |
 | **ESP32 OLED** | ESP32 | 128x64 SSD1306 OLED | Stok MicroPython v1.28, çekirdek dosya sisteminde | 4+ |
 
@@ -47,6 +48,17 @@ kartta 520 KB var); C/C++ ve .NET nanoFramework her değişiklikte PC'de derleme
   | **T** Thread | Kendi thread'i (yalnız ESP32) | Ekran çizen, sleep'siz sıkı döngü, ağır hesap |
   | **S** Solo | Panel kapanır, kart yeniden başlar, tek proje tüm RAM'i alır; RESET panele döner | BLE, HTTPS |
 
+- **Ekran kabuğu (CYD)**: kartın dokunmatik ekranı küçük bir işletim sistemi
+  masaüstü: uygulama kutucukları (Projeler, Görevler, Ayarlar, Ağ, Sistem,
+  Kayıt), proje başlat/durdur, mod ve açılış seçimi, parlaklık (ışık sensörüyle
+  otomatik), ekran uykusu, depolama ve proje taşıma, web paneli / WiFi aç-kapa.
+  BOOT tuşu ana ekran. Kendi iş parçacığı yok; boştayken maliyeti bir pin okuması.
+- **Açılış (★) kuralları**: solo proje açılışta tek başına çalışır, açılışta en
+  fazla 2 thread projesi olur (CYD). Panel ve ekran ihlalde ne yapılacağını sorar
+  ("onun solo modunu kapatayım mı?").
+- **Güvenli açılış**: kilitlenen bir ★ projesi yeniden kurulum gerektirmez.
+  Açılışta (ekran söylerken) ya da solo modda BOOT'a bas; üst üste 3 sağlıksız
+  açılışta kart kendiliğinden güvenli açılır.
 - **Durdurma her koşulda çalışır**: nazik bayrak, sonra görev iptali, gerekirse
   bekçi reseti. Kilitlenen proje paneli kalıcı düşüremez.
 - **Projenin kendi web sayfası**: `cyd.rota('/yol', fn)` ana sunucuya rota kaydeder.

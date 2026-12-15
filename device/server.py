@@ -62,6 +62,22 @@ def _parse_qs(qs):
 autostart_list = settings.autostart_list
 
 
+def _veda_ekrani(mesaj):
+    """Yeniden baslamadan once ekran kabugu olan kartta (CYD) acilis logosu
+    ve mesaj. Kabuksuz kartta ya da ekran kapaliysa (splash: false) hicbir
+    sey yapmaz; hata yeniden baslatmayi asla engellemez."""
+    try:
+        if not settings.get('splash', True):
+            return
+        import cyd
+        if not getattr(cyd, 'OZELLIKLER', {}).get('kabuk'):
+            return
+        import kabuk
+        kabuk.acilis([mesaj], animasyon=False)
+    except Exception:
+        pass
+
+
 class Server:
     def __init__(self, mgr, port=80):
         self.mgr = mgr
@@ -71,6 +87,13 @@ class Server:
         # bakip "panel ac kaldi mi" diye karar veriyor.
         self.kalp = time.ticks_ms()
         mgr.panel = self
+        # Bos tur kancasi: istek yokken her turda cagrilir (CYD'de ekran
+        # kabugu). Ucuz olmali; hata verirse bir kez loglanip kapatilir ki
+        # panel asla onun yuzunden dusmesin.
+        self.bosta = None
+        # Web paneli kapali: dinleyici soket yok (DRAM'i birakir), dongu yine
+        # doner - ekran kabugu, bekci nabzi ve USB koprusu calismaya devam.
+        self.kapali = False
 
     # ---------------------------------------------------------- transport
     def listen(self):
@@ -96,6 +119,16 @@ class Server:
         fails = 0
         while True:
             self.kalp = time.ticks_ms()      # panel nabzi
+            if self.kapali:
+                if self.bosta is not None:
+                    try:
+                        self.bosta()
+                    except Exception as be:
+                        self.bosta = None
+                        self.mgr.push('sistem', '!!! ekran kabugu kapatildi: '
+                                      '%s: %s' % (type(be).__name__, be))
+                time.sleep_ms(20)
+                continue
             if self.sock is None:
                 try:
                     self.listen()
@@ -112,6 +145,14 @@ class Server:
                 # EAGAIN / ETIMEDOUT = "su an istek yok", hata degil.
                 kod = e.args[0] if e.args else 0
                 if kod in (11, 110, 116, -11):      # EAGAIN, ETIMEDOUT
+                    if self.bosta is not None:
+                        try:
+                            self.bosta()
+                        except Exception as be:
+                            self.bosta = None
+                            self.mgr.push('sistem', '!!! ekran kabugu '
+                                          'kapatildi: %s: %s'
+                                          % (type(be).__name__, be))
                     time.sleep_ms(20)               # is parcacigini birak
                     continue
                 # accept() fails when lwIP is out of internal DRAM. Spinning
@@ -166,6 +207,21 @@ class Server:
                     pass
                 gc.collect()
 
+    def web_kapat(self):
+        """Dinleyici soketi kapat; dongu ve kabuk calismaya devam eder."""
+        self.kapali = True
+        try:
+            if self.sock:
+                self.sock.close()
+        except Exception:
+            pass
+        self.sock = None
+        gc.collect()
+
+    def web_ac(self):
+        """Bir sonraki turda dongu soketi yeniden kurar."""
+        self.kapali = False
+
     # ----------------------------------------------------------- plumbing
     def _send(self, conn, status, ctype, body, extra=''):
         if isinstance(body, str):
@@ -207,7 +263,8 @@ class Server:
                       solo_proje=name)
         self._ok(conn, name=name, wifi=bool(keep_wifi), solo=True,
                  msg='solo modda yeniden baslatiliyor - cikti kalici loga '
-                     'yazilacak, paneli geri getirmek icin RESET at')
+                     'yazilacak, paneli geri getirmek icin BOOT tusuna bas')
+        _veda_ekrani('Solo baslatiliyor: ' + name)
         time.sleep_ms(400)
         machine.reset()
 
@@ -411,6 +468,15 @@ class Server:
             mod = q.get('mod', '')
             if mod not in ('normal', 'thread', 'solo'):
                 return self._err(conn, 'mod normal|thread|solo olmali')
+            import jobs
+            r = jobs.kural_mod(name, mod)
+            if r and r['oneri'] and q.get('zorla') == '1':
+                jobs.oneri_uygula(r['oneri'], r['cakisan'])
+                r = jobs.kural_mod(name, mod)
+            if r:
+                r['ok'] = False
+                r['modlar'] = settings.get('modlar', {}) or {}
+                return self._json(conn, r)
             modlar = dict(settings.get('modlar', {}) or {})
             modlar[name] = mod
             settings.save(modlar=modlar)
@@ -448,6 +514,7 @@ class Server:
 
         if path == '/api/force' and method == 'POST':
             self._ok(conn, msg='yeniden baslatiliyor')
+            _veda_ekrani('Yeniden baslatiliyor...')
             time.sleep_ms(250)
             m.force_reset()
             return
@@ -465,6 +532,7 @@ class Server:
 
         if path == '/api/reset' and method == 'POST':
             self._ok(conn, msg='yeniden baslatiliyor')
+            _veda_ekrani('Yeniden baslatiliyor...')
             time.sleep_ms(250)
             machine.reset()
             return
@@ -477,6 +545,16 @@ class Server:
             auto = autostart_list()
             on = q.get('on', '1') == '1'
             if on and name not in auto:
+                import jobs
+                r = jobs.kural_yildiz(name, auto=auto)
+                if r and r['oneri'] and q.get('zorla') == '1':
+                    jobs.oneri_uygula(r['oneri'], r['cakisan'])
+                    auto = autostart_list()
+                    r = jobs.kural_yildiz(name, auto=auto)
+                if r:
+                    r['ok'] = False
+                    r['autostart'] = auto
+                    return self._json(conn, r)
                 auto.append(name)
             elif not on and name in auto:
                 auto.remove(name)
@@ -548,6 +626,7 @@ class Server:
                               gateway=data.get('gateway', ''),
                               dns=data.get('dns', ''))
                 self._ok(conn, msg='kaydedildi, yeniden baslatiliyor')
+                _veda_ekrani('WiFi kaydedildi, yeniden baslatiliyor...')
                 time.sleep_ms(400)
                 machine.reset()
             except Exception as e:

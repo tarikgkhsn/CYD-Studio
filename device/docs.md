@@ -175,6 +175,34 @@ projeleri flash ↔ SD taşı (kopyalar, doğrular, kaynağı siler; çalışan 
 varken yapılmaz). Canlı geçiş, reset gerekmez. SD yoksa 'sd' ayarı flash'a
 düşer ve loga yazar. SD yuvası olmayan kartta kutu gizli.
 
+**Ekran kabuğu (yalnız CYD):** kartın kendi ekranı küçük bir masaüstü:
+Projeler (▶/■, N/T/S cipi, ★ açılışta çalışsın), Görevler, Ayarlar (parlaklık,
+ekran uykusu, dokunma sesi, yön, işlemci, yeniden başlat), Ağ, Sistem, Kayıt.
+**BOOT tuşu = ana ekran.** Kendi iş parçacığı yok, sunucunun boş turuna takılır
+(bostaki maliyet: bir pin okuması). Projen `cyd.display()` / `cyd.touch()`
+çağırınca kabuk çekilir, dokunmatiği okumaz; proje bitince ana ekran geri gelir.
+BOOT'a basmak ekranı tutan projeyi durdurur, arka plandakiler çalışmaya devam
+eder. Ayarlar → açılış ekranı kapalıysa (`splash: false`) kabuk da açılmaz.
+Parlaklık **oto** seçilince ışık sensöründen (LDR, GPIO34) 3 sn'de bir ayarlanır.
+Ayarlar 2. sayfa: **Depolama** (otomatik/flash/SD), **Projeleri taşı**,
+**Web paneli** aç/kapa (soket kapanır, DRAM boşalır; ekran ve USB köprüsü
+çalışır), **WiFi** aç/kapa.
+
+**Açılış (★) kuralları** — panel ve ekran aynı kuralları uygular, ihlalde ne
+yapılacağını sorar:
+- Solo proje açılışta **tek başına** çalışır: ★'lıyken başka ★ olmaz.
+- Açılışta en fazla **2 thread** projesi (CYD); ESP8266'da thread yok.
+- ★'lı solo proje her açılışta doğrudan solo başlar.
+
+**Güvenli açılış** (kilitlenen ★ projesi kurtarma, yeniden kurulum gerekmez):
+- Açılışta ekranda "atlamak için BOOT" yazarken (2 sn) BOOT'a bas.
+- Solo modda proje çalışırken BOOT'a bas → kart panelle yeniden açılır.
+- Üst üste 3 açılış 20 sn sağlıklı çalışamazsa kendiliğinden güvenli açılır.
+
+Dokunmatik bu kartta eksenleri değişik ve ters okuyor; kabuk bunu düzeltir.
+Başka bir CYD sürümünde kayarsa `config.json`: `dokunma_degis`,
+`dokunma_ters_x`, `dokunma_ters_y` (true/false).
+
 ---
 
 ## 7. Ağ

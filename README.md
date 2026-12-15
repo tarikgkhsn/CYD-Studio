@@ -16,6 +16,7 @@ not have.
 > Türkçe belge: [README_TR.md](README_TR.md)
 > Tutorial for writing projects: [`docs/atolye_defteri.html`](docs/atolye_defteri.html) (Workshop Notebook, TR/EN).
 > The on-board handbook shown by the panel's **Docs** button: [`device/docs_en.md`](device/docs_en.md).
+> Problems we hit and how they were solved: [`docs/problems.md`](docs/problems.md).
 
 ---
 
@@ -23,7 +24,7 @@ not have.
 
 | Board | MCU | Hardware | Firmware | Concurrent projects |
 |---|---|---|---|---|
-| **CYD** (ESP32-2432S028R, "Cheap Yellow Display") | ESP32 | 320x240 ILI9341 display, XPT2046 touch, SD slot, RGB LED, LDR, speaker | **Custom image** (frozen core, fixed 96 KB heap, RAM diet) | 7 normal + 2-3 thread |
+| **CYD** (ESP32-2432S028R, "Cheap Yellow Display") | ESP32 | 320x240 ILI9341 display, XPT2046 touch, SD slot, RGB LED, LDR, speaker | **Custom image** (frozen core, fixed 96 KB heap, RAM diet) | 7 normal + 2 thread |
 | **NodeMCU** | ESP8266 | on-board LED, A0 analog input | **Custom image** (frozen core, asyncio) | 3 normal (no threads) |
 | **ESP32 OLED** | ESP32 | 128x64 SSD1306 OLED | Stock MicroPython v1.28, core on the filesystem | 4+ |
 
@@ -49,6 +50,17 @@ build for every change.
   | **T** Thread | Its own thread (ESP32 only) | Display drawing, tight loops without sleep, heavy computation |
   | **S** Solo | Panel shuts down, board reboots, one project gets all the RAM; RESET brings the panel back | BLE, HTTPS |
 
+- **Screen shell (CYD)**: the touch screen is a small OS desktop: app tiles
+  (Projects, Tasks, Settings, Network, System, Log), start/stop projects, pick
+  modes and boot projects, brightness (automatic from the light sensor),
+  screen sleep, storage and moving projects, web panel / WiFi on-off.
+  BOOT button = home. No thread of its own; idle cost is one pin read.
+- **Boot (★) rules**: a solo project runs alone at boot; at most 2 thread
+  projects at boot (CYD). The panel and the screen ask what to do on a
+  conflict ("turn its solo mode off?").
+- **Safe boot**: a hanging ★ project never needs a reinstall. Press BOOT while
+  the screen says so during boot, or while a solo project runs; after 3
+  unhealthy boots in a row the board boots safe on its own.
 - **Stop always works**: cooperative flag, then task cancellation, then a
   watchdog reset if needed. A stuck project can never lock the panel permanently.
 - **Per-project web pages**: `cyd.rota('/path', fn)` registers a route on the

@@ -26,10 +26,31 @@ def _dram(tag):
         return 0
 
 
+def _kabuk_var():
+    """Ekran kabugu olan kart mi (bugun sadece CYD). Kart haritasindan
+    okunur; kabuk.py baska kartlara hic gitmez."""
+    try:
+        import cyd
+        return bool(cyd.OZELLIKLER.get('kabuk'))
+    except Exception:
+        return False
+
+
 def _splash(settings, ip, mode, where):
     """Boot screen. Each board draws it at a size that fits its panel -
     the CYD has 320x240, the OLED board only 128x64."""
     import cyd
+    if _kabuk_var():
+        import kabuk
+        if mode == 'ap':
+            alt = ['AP: %s  sifre: %s' % (settings.get('ap_ssid'),
+                                          settings.get('ap_password')),
+                   'http://192.168.4.1/']
+        else:
+            alt = ['http://%s/' % ip]
+        t = _ACILIS_TAMPON[0]
+        _ACILIS_TAMPON[0] = None
+        return kabuk.acilis(alt + [where], tampon=t)
     satirlar = [BANNER]
     if mode == 'ap':
         satirlar.append('AP: ' + str(settings.get('ap_ssid')))
@@ -67,17 +88,147 @@ def _dosya_akit(srv):
     srv._route = _route
 
 
+# ------------------------------------------------------------ guvenli acilis
+# Yildizli (acilista calisan) bir proje kilitlenir ya da karti resetlerse
+# panel bir daha gelmez - karta yeniden kurulum gerekmesin diye uc kacis:
+#   1. Acilis projeleri baslamadan BOOT'a bas -> bu acilista hicbiri calismaz
+#   2. Solo modda proje calisirken BOOT'a bas -> panel moduna don
+#   3. Ust uste 3 acilis 20 sn saglikli calisamadiysa -> kendiliginden guvenli
+# Sayac RTC belleginde: yazilim reseti/watchdog/cokme ile artar, flash'i
+# asindirmaz. Guc kesilince sifirlanir (o zaten temiz bir baslangic).
+_BOOT_BASILDI = [False]
+_ACILIS_TAMPON = [None]       # acilis logosu cizim alani (heap temizken)
+_SAYAC_ESIK = 3
+_SAGLAM_MS = 20000
+
+
+def _boot_tusu(_p=None):
+    _BOOT_BASILDI[0] = True
+
+
+def _boot_tusu_kur():
+    try:
+        from machine import Pin
+        p = Pin(0, Pin.IN, Pin.PULL_UP)
+        p.irq(trigger=Pin.IRQ_FALLING, handler=_boot_tusu)
+        return p
+    except Exception:
+        return None
+
+
+def _sayac(yeni=None):
+    """Ust uste saglıksiz acilis sayisi (RTC bellegi)."""
+    try:
+        import machine
+        rtc = machine.RTC()
+        if yeni is not None:
+            rtc.memory(b'CYD' + bytes([min(255, yeni)]))
+            return yeni
+        m = rtc.memory()
+        return m[3] if len(m) == 4 and m[:3] == b'CYD' else 0
+    except Exception:
+        return 0
+
+
+def _saglam_say(srv):
+    """Sunucu 20 sn bostayken calisabildiyse acilis saglam: sayaci sifirla.
+    Bos tur kancasina (kabuk varsa onunla birlikte) bir kerelik takilir."""
+    if not hasattr(srv, 'bosta'):
+        _sayac(0)
+        return
+    t0 = time.ticks_ms()
+    asil = srv.bosta
+
+    def bosta():
+        if time.ticks_diff(time.ticks_ms(), t0) > _SAGLAM_MS:
+            _sayac(0)
+            srv.bosta = asil              # gorev bitti, kancadan cik
+        if asil is not None:
+            asil()
+    srv.bosta = bosta
+
+
+def _solo_saglam():
+    """Solo: ana is parcacigi projede bloke, sayaci kucuk bir thread sifirlar
+    (ESP32). Thread'siz kartta proje baslamadan sifirlanir."""
+    try:
+        import _thread
+
+        def f():
+            time.sleep_ms(_SAGLAM_MS)
+            _sayac(0)
+        _thread.stack_size(2048)
+        _thread.start_new_thread(f, ())
+    except Exception:
+        _sayac(0)
+
+
+def _panele_don(settings, neden):
+    """Solo/yildizli acilistan cikis: bir kerelik guvenli acilisla reset."""
+    print('panele donuluyor:', neden)
+    try:
+        settings.save(guvenli_once=True)
+    except Exception:
+        pass
+    try:
+        import logstore
+        logstore.bosalt()
+    except Exception:
+        pass
+    import machine
+    time.sleep_ms(200)
+    machine.reset()
+
+
+def _yildizli_solo(settings):
+    """Acilis listesinde solo modlu proje varsa adi (kurallar tek tane
+    olmasina izin verir)."""
+    try:
+        from jobs import Manager
+        for ad in settings.autostart_list():
+            if Manager.mod_bul(ad) == 'solo':
+                return ad
+    except Exception:
+        pass
+    return None
+
+
 def _boot():
     import settings
     import store
     from jobs import Manager
 
     print('\n=== %s ===' % BANNER)
+    _dram('acilis')
+    _boot_tusu_kur()
+    sayac = _sayac() + 1
+    _sayac(sayac)
+    guvenli = None
+    if settings.get('guvenli_once', False):
+        guvenli = 'istendi (BOOT)'
+        try:
+            settings.save(guvenli_once=False)
+        except Exception:
+            pass
+    elif sayac > _SAYAC_ESIK:
+        guvenli = '%d acilis ust uste saglam calisamadi' % (sayac - 1)
+    if guvenli:
+        _sayac(0)
+        print('GUVENLI ACILIS:', guvenli, '- acilis projeleri ve solo atlaniyor')
 
     # Read and immediately clear the one-shot solo flag: whatever happens
     # next, the following boot brings the web panel back.
-    _dram('acilis')
     solo = bool(settings.get('solo_once', False))
+    solo_proje = settings.get('solo_proje') or ''
+    if guvenli:
+        solo = False
+    elif not solo:
+        # Yildizli solo proje: her acilista dogrudan solo baslar (ara reset
+        # yok). Kilitlenirse cikis BOOT tusu / sayac.
+        s = _yildizli_solo(settings)
+        if s:
+            solo = True
+            solo_proje = s
 
     # Sunucuyu ag acilmadan ONCE import ediyoruz. ESP8266'da yigin 35 KB ve
     # WiFi kalkinca fena parcalaniyor; sonrasinda Server sinifi icin gereken
@@ -93,8 +244,16 @@ def _boot():
             _dram('sunucu yuklendi')
         except MemoryError as e:
             print('sunucu yuklenemedi (RAM):', e)
+    # Acilis logosunun cizim alani (~26 KB) simdi, heap temizken: WiFi ve
+    # depolamadan sonra heap parcalaniyor, tek parca 26 KB bulunamiyordu.
+    if settings.get('splash', True) and _kabuk_var():
+        try:
+            import kabuk
+            _ACILIS_TAMPON[0] = kabuk.tampon_ayir()
+        except MemoryError:
+            _ACILIS_TAMPON[0] = None
     solo_wifi = bool(settings.get('solo_wifi', True))
-    if solo:
+    if settings.get('solo_once', False):
         try:
             settings.save(solo_once=False)
         except Exception as e:
@@ -122,6 +281,9 @@ def _boot():
     if solo and not solo_wifi:
         ip, mode = '0.0.0.0', 'kapali'
         print('ag: WiFi acilmadi (solo + BLE modu)')
+    elif not solo and not settings.get('wifi', True):
+        ip, mode = '0.0.0.0', 'kapali'
+        print('ag: WiFi kapali (ayar: wifi=false)')
     else:
         try:
             import netmgr
@@ -138,6 +300,7 @@ def _boot():
             _splash(settings, ip, mode, where)
         except Exception as e:
             print('splash hatasi:', e)
+    _ACILIS_TAMPON[0] = None          # cizildi ya da cizilemedi: birak
 
     gc.collect()
 
@@ -147,11 +310,34 @@ def _boot():
     mgr.system('depolama: %s' % where)
     # Solo modda SADECE solo icin secilen proje calisir. Acilis listesi
     # (yildizlananlar) normal modun isi; "Calistir" onu kirletmemeli.
-    if solo:
-        tek = settings.get('solo_proje') or ''
-        calisacak = [tek] if tek else settings.autostart_list()
+    if guvenli:
+        mgr.system('GUVENLI ACILIS (%s): acilis projeleri ve solo atlandi'
+                   % guvenli)
+        calisacak = []
+    elif solo:
+        calisacak = [solo_proje] if solo_proje else []
     else:
         calisacak = settings.autostart_list()
+    # Son sans: projeler baslamadan 2 sn BOOT'a basilabilir (ekranda yazar).
+    if calisacak:
+        _son_sans(settings, calisacak)
+        if _BOOT_BASILDI[0]:
+            if solo:                   # sunucu yuklenmedi: panelli reset
+                _panele_don(settings, 'BOOT')
+            guvenli = 'BOOT'
+            mgr.system('BOOT basildi: acilis projeleri atlandi')
+            calisacak = []
+    if solo:
+        # Solo calisirken BOOT = panele don. Proje ana is parcacigini
+        # tuttugu icin kesme planlanmis (soft) cagriyla gelir.
+        try:
+            from machine import Pin
+            Pin(0, Pin.IN, Pin.PULL_UP).irq(
+                trigger=Pin.IRQ_FALLING,
+                handler=lambda _p: _panele_don(settings, 'BOOT (solo)'))
+        except Exception:
+            pass
+        _solo_saglam()
 
     for name in calisacak:
         try:
@@ -180,7 +366,7 @@ def _boot():
             mgr.system('bos DRAM: %d KB' % (cyd.dram() // 1024))
         except Exception:
             pass
-        mgr.system('paneli geri getirmek icin karta RESET at')
+        mgr.system('paneli geri getirmek icin BOOT tusuna bas')
         while True:
             time.sleep(5)
             if not mgr.running_jobs():
@@ -195,8 +381,14 @@ def _boot():
             time.sleep(5)
     srv = Server(mgr, port=80)
     _dosya_akit(srv)
-    srv.listen()
+    if settings.get('web', True) or not hasattr(srv, 'kapali'):
+        srv.listen()
+    else:
+        srv.kapali = True              # ekrandan/USB'den yonetim; soket yok
+        print('web paneli kapali (ayar: web=false)')
     _dram('soket sonrasi')
+    _kabuk_baslat(srv, mgr, guvenli)
+    _saglam_say(srv)
     # Thread'siz kartta projeler sunucuyla ayni is parcaciginda kosar;
     # cyd.sleep() bu pompayla sunucuya tur verir. Thread'li kartta gereksiz.
     # Ustune zamanlayici kesicisi: cyd.sleep() cagirmayan sıkı dongu bile
@@ -206,6 +398,8 @@ def _boot():
     # thread'siz kartta tik() sunucu pompasina eklenir (her turda yoklar).
     usb_tik = None
     try:
+        if not settings.get('usb_kopru', True):
+            raise ImportError           # ayardan kapali: thread (6 KB DRAM) acilmaz
         import usbkopru
         if usbkopru.baslat(srv):
             print('usb kopru hazir: python tools/usb_panel.py <COM>')
@@ -248,6 +442,67 @@ def _boot():
                 pass
             srv.sock = None
             time.sleep(1)
+
+
+def _son_sans(settings, calisacak):
+    """Acilis projeleri baslamadan 2 sn: ekrana 'atlamak icin BOOT' yazar
+    (kabuklu kartta), BOOT bayragini bekler."""
+    if _BOOT_BASILDI[0]:
+        return
+    print('acilis projeleri 2 sn icinde basliyor (atlamak icin BOOT): %s'
+          % ', '.join(calisacak))
+    if _kabuk_var() and settings.get('splash', True):
+        try:
+            import kabuk
+            kabuk.acilis_ipucu('Acilis: %s' % ', '.join(calisacak),
+                               'atlamak icin BOOT tusuna bas')
+        except Exception:
+            pass
+    for _ in range(40):
+        if _BOOT_BASILDI[0]:
+            return
+        time.sleep_ms(50)
+
+
+def _kabuk_baslat(srv, mgr, guvenli=None):
+    """CYD: dokunmatik ekran kabugu. Kendi is parcacigi yok - sunucunun
+    bos turuna takilir (srv.bosta). 'splash' kapaliysa ekran projelere
+    bos birakilir, kabuk da acilmaz."""
+    import settings
+    if not _kabuk_var() or not settings.get('splash', True):
+        return
+    try:
+        gc.collect()
+        import kabuk
+        k = kabuk.Kabuk(mgr)
+        if guvenli:
+            k.bekleyen_tost = 'guvenli acilis: projeler atlandi'
+            k.ciz()
+    except Exception as e:
+        print('kabuk acilamadi:', e)
+        return
+    if hasattr(srv, 'bosta'):
+        srv.bosta = k.tik
+        print('ekran kabugu hazir (BOOT tusu = ana ekran)')
+        return
+    # Eski (bosta kancasi olmayan) firmware: kucuk bir is parcacigi.
+    # ~6 KB DRAM yer; firmware yenilenince yukaridaki yol kullanilir.
+    try:
+        import _thread
+
+        def dongu():
+            while True:
+                try:
+                    k.tik()
+                except Exception as e:
+                    mgr.system('!!! ekran kabugu kapatildi: %s' % e)
+                    return
+                time.sleep_ms(25)
+        _thread.stack_size(6 * 1024)
+        _thread.start_new_thread(dongu, ())
+        print('ekran kabugu hazir (is parcacigi - firmware eski)')
+    except Exception as e:
+        print('kabuk is parcacigi acilamadi:', e)
 
 
 try:
