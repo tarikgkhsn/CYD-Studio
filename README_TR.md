@@ -6,8 +6,8 @@
 **Site, belgeler ve Atölye (paylaşılan projeler): https://cyd.nuvaka.com/tr/**
 
 Standart MicroPython bir seferde tek program çalıştırır. CYD Studio **ESP32
-CYD'de 7 projeyi aynı anda (ölçüldü; tavan 8 normal + 2 thread), ESP8266'da 3
-projeyi** yan yana koşturur; her birinin kendi logu, çalışma modu ve Durdur
+CYD'de 10 projeye kadar aynı anda (web paneli açıkken ölçüldü: 10 hafif proje ya
+da her biri 1,5 KB veri tutan 8 proje), ESP8266'da 3 projeyi** yan yana koşturur; her birinin kendi logu, çalışma modu ve Durdur
 düğmesi var. Projeler kartın kendi web panelinden yazılan ya da yüklenen düz
 `.py` dosyalarıdır. Kart bir kez hazırlanır; ondan sonra **hiç derleme yapılmaz**.
 

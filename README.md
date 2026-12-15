@@ -5,9 +5,9 @@ managed from the browser.**
 
 **Website, docs and the Workshop (shared projects): https://cyd.nuvaka.com** · Türkçe: https://cyd.nuvaka.com/tr/
 
-Stock MicroPython runs one program at a time. CYD Studio runs **7 projects at
-once on the ESP32 CYD (measured; ceiling 8 normal + 2 thread) and 3 on the
-ESP8266**, each with its own log, run mode and Stop button. Projects are plain
+Stock MicroPython runs one program at a time. CYD Studio runs **up to 10 projects at
+once on the ESP32 CYD (measured with the web panel open: 10 light projects, or 8
+that each hold 1.5 KB of data) and 3 on the ESP8266**, each with its own log, run mode and Stop button. Projects are plain
 `.py` files written or uploaded in the web panel the board serves itself.
 Prepare the board once; after that there is **no compiling at all**.
 
