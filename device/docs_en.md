@@ -277,8 +277,9 @@ Network events go straight to `/logs/ag.log` with timestamps (panel → Log → 
 
 ## 9. Known traps
 
-- Display MISO is not wired: nothing can be read back, orientation was set
-  **by eye** (`rotation=0`, `bgr=False`, 320×240 — leave it).
+- Display orientation is `rotation=0`, `bgr=False`, 320×240 (verified — leave
+  it). MISO is wired and readback works, but it is noisy at 8 MHz: use 4 MHz
+  and a majority of 3 reads.
 - Module name ≠ folder name (`projects.py` + `/projects` clashed → `store.py`).
 - SD only on VSPI (slot 3); slot 2 is the display's bus, trying it kills the
   display. With no card `os.statvfs('/sd')` falls back to root (false positive).

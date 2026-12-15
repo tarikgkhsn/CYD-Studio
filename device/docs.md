@@ -267,8 +267,8 @@ damgasıyla `/logs/ag.log`'a hemen yazılır (panel → Kayıt → ag).
 
 ## 9. Bilinen tuzaklar
 
-- Panel MISO bağlı değil: ekrandan geri okuma yok, yön **gözle** ayarlandı
-  (`rotation=0`, `bgr=False`, 320×240 — dokunma).
+- Panel yönü `rotation=0`, `bgr=False`, 320×240 (doğrulandı — dokunma). MISO
+  bağlı, geri okuma var ama 8 MHz'de gürültülü: 4 MHz ve 3 okumanın çoğunluğu.
 - Modül adı ≠ klasör adı (`projects.py` + `/projects` çakıştı → `store.py`).
 - SD yalnız VSPI (slot 3); slot 2 ekranın hattı, denersen ekran ölür. SD
   takılı değilken `os.statvfs('/sd')` köke düşer (sahte pozitif).
