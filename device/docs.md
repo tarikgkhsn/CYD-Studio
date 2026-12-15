@@ -307,6 +307,8 @@ PC `tools/`: `deploy.py` (`--frozen --reset`), `deploy_mpy.py` (ESP8266),
 | CYD özel firmware (frozen + sabit heap + buton) | ✅ 10 Eyl 2026 |
 | `test_beraber` / `test_kesici` | ✅ 10/10, 13/13 (her iki kart) |
 | 7 proje yan yana (N), buton kesmesi yük altında | ✅ 50/50 |
+| Panel açık, kabuk açık: 8N+2T hafif proje / 8N 1,5 KB'lık proje (15 Ara) | ✅ 10 / 8, panel 0 hata |
+| Kabuk kapalı, log kısık: 8N+2T 1,5 KB'lık proje (15 Ara) | ✅ 10, panel 0 hata |
 | ESP8266 frozen, beraber mod, kesici | ✅ 24,7 KB boş |
 | Ekran, dokunmatik, BLE (solo), HTTPS (solo), NTP | ✅ |
 

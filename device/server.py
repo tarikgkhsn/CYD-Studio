@@ -7,6 +7,7 @@ import gc
 import os
 import time
 import machine
+import io
 
 import store
 import settings
@@ -78,6 +79,42 @@ def _veda_ekrani(mesaj):
         pass
 
 
+try:
+    _IOBase = io.IOBase
+except AttributeError:          # IOBase'siz imaj (eski ESP8266): eski yol
+    _IOBase = None
+
+
+class _Akis(_IOBase or object):
+    """json.dump icin 512 baytlik yazma tamponu: kucuk parcalari biriktirip
+    sokete toplu yazar (tek tek socket.write yavas)."""
+
+    def __init__(self, tampon):
+        self.b = tampon
+        self.n = 0
+        self.c = None
+
+    def bagla(self, conn):
+        self.c = conn
+        self.n = 0
+
+    def write(self, veri):
+        k = len(veri)
+        if self.n + k > len(self.b):
+            self.bosalt()
+        if k > len(self.b):
+            self.c.write(veri)
+            return k
+        self.b[self.n:self.n + k] = veri
+        self.n += k
+        return k
+
+    def bosalt(self):
+        if self.n:
+            self.c.write(memoryview(self.b)[:self.n])
+            self.n = 0
+
+
 class Server:
     def __init__(self, mgr, port=80):
         self.mgr = mgr
@@ -91,6 +128,8 @@ class Server:
         # kabugu). Ucuz olmali; hata verirse bir kez loglanip kapatilir ki
         # panel asla onun yuzunden dusmesin.
         self.bosta = None
+        # JSON cevaplari icin sabit tampon (bkz. _json); acilista bir kez.
+        self._akis = _Akis(bytearray(512)) if _IOBase else None
         # Web paneli kapali: dinleyici soket yok (DRAM'i birakir), dongu yine
         # doner - ekran kabugu, bekci nabzi ve USB koprusu calismaya devam.
         self.kapali = False
@@ -237,7 +276,26 @@ class Server:
             conn.write(body)
 
     def _json(self, conn, obj, status='200 OK'):
-        self._send(conn, status, 'application/json', json.dumps(obj))
+        """JSON'u parca parca yazar: tum metni (ve bir de bayt kopyasini)
+        bellekte kurmaz. Bellek sikisikken (10 proje yan yana) durum cevabi
+        1-2 KB'lik tek parca bulamayip 500 donuyordu (olculdu, CYD). Govde
+        uzunlugu bilinmedigi icin Content-Length yok; Connection: close ile
+        govde baglanti kapaninca biter."""
+        if self._akis is None:
+            return self._send(conn, status, 'application/json',
+                              json.dumps(obj))
+        conn.write(('HTTP/1.1 %s\r\n'
+                    'Content-Type: application/json\r\n'
+                    'Cache-Control: no-store\r\n'
+                    'Access-Control-Allow-Origin: *\r\n'
+                    'Connection: close\r\n\r\n' % status).encode())
+        a = self._akis
+        a.bagla(conn)
+        try:
+            json.dump(obj, a)
+            a.bosalt()
+        finally:
+            a.bagla(None)
 
     def _ok(self, conn, **kw):
         d = {'ok': True}
@@ -278,12 +336,16 @@ class Server:
                 'Content-Length: %d\r\nCache-Control: no-store\r\n'
                 'Connection: close\r\n\r\n' % (ctype, size))
         conn.write(head.encode())
+        # Sabit tampona okunur (readinto): parca basina yeni bayt nesnesi
+        # yok. Bellek sikisikken her 1 KB'lik okuma ayirma hatasi veriyordu.
+        tampon = self._akis.b if self._akis else bytearray(CHUNK)
+        mv = memoryview(tampon)
         with open(path, 'rb') as f:
             while True:
-                buf = f.read(CHUNK)
-                if not buf:
+                n = f.readinto(tampon)
+                if not n:
                     break
-                conn.write(buf)
+                conn.write(mv[:n])
                 # Olculdu (CYD): 512 B / 0,5 sn okuyan istemciye 51 KB'lik
                 # index.html gonderirken nabiz 15-21 sn durdu, bekci projeleri
                 # durdurdu. Ilerleyen gonderim canli sayilir.

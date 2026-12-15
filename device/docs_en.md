@@ -317,6 +317,8 @@ PC `tools/`: `deploy.py` (`--frozen --reset`), `deploy_mpy.py` (ESP8266),
 | CYD custom firmware (frozen + fixed heap + button) | ✅ 10 Sep 2026 |
 | `test_beraber` / `test_kesici` | ✅ 10/10, 13/13 (both boards) |
 | 7 projects side by side (N), button IRQ under load | ✅ 50/50 |
+| Panel up, shell on: 8N+2T light projects / 8N projects holding 1.5 KB (15 Dec) | ✅ 10 / 8, panel 0 errors |
+| Shell off, logs trimmed: 8N+2T projects holding 1.5 KB (15 Dec) | ✅ 10, panel 0 errors |
 | ESP8266 frozen, together mode, pre-emptor | ✅ 24.7 KB free |
 | Display, touch, BLE (solo), HTTPS (solo), NTP | ✅ |
 
