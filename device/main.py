@@ -226,6 +226,41 @@ def _ag_bekcisi(srv):
     srv.bosta = bosta
 
 
+def _bt_birak(mgr, settings):
+    """Ilke: kapali ozellik RAM tutmaz. BLE ayari kapaliysa Bluetooth'un
+    acilista ayirdigi dahili RAM ESP-IDF'e geri verilir ve ayni miktar
+    Python yiginina eklenir. Geri alinamaz: BLE'yi acmak = ayari acip
+    yeniden baslatmak (bu acilista 'bluetooth' modulu acik bir hata verir).
+    Solo acilis buraya gelmez: solo projeler BLE kullanabilir."""
+    if settings.get('ble', False):
+        return
+    try:
+        import _bellek
+    except ImportError:
+        return                           # bu firmware'de yok
+    try:
+        k = _bellek.bt_birak()
+        if k <= 0:
+            return
+        eklenen = 0
+        # Kazanilani Python'a ver; tek parca olarak ne sigarsa. Thread ve TLS
+        # payi (oncesindeki bos alan) yerinde kalir.
+        b = min(k, _bellek.en_buyuk())
+        if b >= 8192:
+            eklenen = _bellek.heap_ekle(b - 1024)
+        import sys
+
+        class _BLEKapali:
+            def __getattr__(self, ad):
+                raise OSError('BLE kapali (RAM projelere verildi): Ayarlar > '
+                              'BLE ac, sonra yeniden baslat')
+        sys.modules['bluetooth'] = _BLEKapali()
+        mgr.system('bluetooth kapali: %d KB geri alindi, %d KB Python RAM\'e '
+                   'eklendi' % (k // 1024, eklenen // 1024))
+    except Exception as e:
+        mgr.system('bluetooth RAM birakilamadi: %s' % e)
+
+
 def _bulut_baslat(srv, mgr, mode):
     """Cihazlarim / uzaktan kontrol. Ayar kapaliysa ya da kart eslenmemisse
     bulut modulu HIC import edilmez (RAM sifir). Acikken bos tur kancasinda
@@ -440,6 +475,8 @@ def _boot():
     mgr = Manager()
     mgr.system('%s hazir - http://%s/' % (BANNER, ip))
     mgr.system('depolama: %s' % where)
+    if not solo:
+        _bt_birak(mgr, settings)
     # Solo modda SADECE solo icin secilen proje calisir. Acilis listesi
     # (yildizlananlar) normal modun isi; "Calistir" onu kirletmemeli.
     if guvenli:
@@ -604,21 +641,34 @@ def _kabuk_baslat(srv, mgr, guvenli=None):
     bos turuna takilir (srv.bosta). 'splash' kapaliysa ekran projelere
     bos birakilir, kabuk da acilmaz."""
     import settings
-    if not _kabuk_var() or not settings.get('splash', True):
+    if not _kabuk_var():
+        return
+    if hasattr(srv, 'bosta'):
+        # Kanca hep takili, kabuk mgr.kabuk'ta: panelden/ekrandan canli
+        # acilip kapanir (server.kabuk_ac / kabuk_kapat), RAM aninda doner.
+        mgr.kabuk = None
+
+        def kabuk_tik():
+            k = mgr.kabuk
+            if k is not None:
+                k.tik()
+        srv.bosta = kabuk_tik
+        if settings.get('splash', True):
+            try:
+                import server
+                server.kabuk_ac(mgr, guvenli)
+                print('ekran kabugu hazir (BOOT tusu = ana ekran)')
+            except Exception as e:
+                print('kabuk acilamadi:', e)
+        return
+    if not settings.get('splash', True):
         return
     try:
         gc.collect()
         import kabuk
         k = kabuk.Kabuk(mgr)
-        if guvenli:
-            k.bekleyen_tost = 'guvenli acilis: projeler atlandi'
-            k.ciz()
     except Exception as e:
         print('kabuk acilamadi:', e)
-        return
-    if hasattr(srv, 'bosta'):
-        srv.bosta = k.tik
-        print('ekran kabugu hazir (BOOT tusu = ana ekran)')
         return
     # Eski (bosta kancasi olmayan) firmware: kucuk bir is parcacigi.
     # ~6 KB DRAM yer; firmware yenilenince yukaridaki yol kullanilir.

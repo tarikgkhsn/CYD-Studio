@@ -1,0 +1,5 @@
+# _bellek: Bluetooth RAM'ini birakma, Python yiginina parca ekleme (ESP32)
+add_library(usermod_bellek INTERFACE)
+target_sources(usermod_bellek INTERFACE ${CMAKE_CURRENT_LIST_DIR}/bellek.c)
+target_include_directories(usermod_bellek INTERFACE ${CMAKE_CURRENT_LIST_DIR})
+target_link_libraries(usermod INTERFACE usermod_bellek)

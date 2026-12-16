@@ -542,6 +542,12 @@ class Bulut:
                 pass
         self._kapat()
         _tek = None
+        # Modulu de bellekten at (ilke: kapali ozellik RAM tutmaz); acmak
+        # yeniden baslatmayla olur, o zaman yine yuklenir.
+        import sys
+        sys.modules.pop('bulut', None)
+        sys.modules.pop('kokler', None)
+        gc.collect()
 
 
 def baslat(mgr):

@@ -75,7 +75,40 @@ _CIHAZ = {
     'usb_kopru': (True, (True, False)),
     'log_satir': (100, (100, 40, 10)),
     'kalici_log': (True, (True, False)),
+    # Bluetooth: kapaliyken acilista ~38 KB dahili RAM geri alinir (main.py
+    # _bt_birak); acmak/kapatmak yeniden baslatma ister.
+    'ble': (False, (True, False)),
 }
+
+
+def kabuk_ac(m, guvenli=None):
+    """Ekran kabugunu simdi ac (yeniden baslatmadan)."""
+    if getattr(m, 'kabuk', None) is not None:
+        return True
+    gc.collect()
+    import kabuk
+    k = kabuk.Kabuk(m)
+    if guvenli:
+        k.bekleyen_tost = 'guvenli acilis: projeler atlandi'
+        k.ciz()
+    m.kabuk = k
+    return True
+
+
+def kabuk_kapat(m):
+    """Ekran kabugunu simdi kapat; RAM'i aninda geri ver (ilke: kapali ozellik
+    RAM tutmaz). Kabuk ve yalniz onun yukledigi moduller bellekten atilir."""
+    import sys
+    k = getattr(m, 'kabuk', None)
+    m.kabuk = None
+    if k is not None:
+        try:
+            k.birak()
+        except Exception:
+            pass
+    for ad in ('kabuk', 'atolye', 'logo_veri'):
+        sys.modules.pop(ad, None)
+    gc.collect()
 
 
 def _cihaz_uygula(a, m):
@@ -108,7 +141,7 @@ def _cihaz_uygula(a, m):
     for k in a:
         if k in _CIHAZ:
             m.system('ayar (panel): %s = %s' % (k, a[k]))
-    return 'cpu_freq' in a or 'usb_kopru' in a
+    return 'cpu_freq' in a or 'usb_kopru' in a or 'ble' in a
 
 
 def _veda_ekrani(mesaj):
@@ -770,6 +803,10 @@ class Server:
                             (type(v) is type(_CIHAZ[k][0]) or v == 'oto'):
                         allowed[k] = v
                 settings.save(**allowed)
+                if 'splash' in allowed and hasattr(m, 'kabuk'):
+                    # CYD: ekran kabugu canli acilir/kapanir
+                    (kabuk_ac if allowed['splash'] else kabuk_kapat)(m)
+                    allowed['canli'] = True
                 return self._ok(conn, reset=_cihaz_uygula(allowed, m),
                                 **allowed)
             except Exception as e:

@@ -792,7 +792,7 @@ class Kabuk:
             ('Web paneli', 'acik' if not _web_kapali(self.mgr) else 'kapali',
              'web'),
             ('WiFi', _wifi_yazi(), 'wifi'),
-            ('BLE', 'acik' if _ble_acik() else 'kapali', 'ble'),
+            ('BLE', 'acik' if a.get('ble', False) else 'kapali (RAM)', 'ble'),
             ("Solo'da WiFi", 'acik' if a.get('solo_wifi', True)
              else 'kapali (BLE)', 'solo_wifi'),
             ('WiFi tasarruf', 'acik' if a.get('wifi_pm') else 'kapali',
@@ -1112,10 +1112,14 @@ class Kabuk:
             self._wifi(False)
         elif eylem == 'at_ustune':
             self._at_indir(arg, sor=False)
+        elif eylem == 'ble_ac':
+            self.ayar.save(ble=True)
+            self._veda('BLE aciliyor...')
+            machine.reset()
         elif eylem == 'kabuk_kapat':
             self.ayar.save(splash=False)
-            self._veda('Ekran kabugu kapatildi')
-            machine.reset()
+            import server
+            server.kabuk_kapat(self.mgr)    # yeniden baslatma yok, RAM aninda doner
 
     def _yeniden_sor(self, ne):
         """Yeniden baslatinca gecerli olan ayar: simdi mi, sonra mi."""
@@ -1576,6 +1580,24 @@ class Kabuk:
         self.ciz()
         self.tost('indirildi: %s' % kisa(', '.join(yazilan), 28), NANE)
 
+    def birak(self):
+        """Kabuk kapaniyor: tamponlari birak, ekrana kisa bir not yaz."""
+        global _ibuf
+        _ibuf = None
+        self.dugmeler = []
+        self.liste = []
+        self.at = None
+        d = self.d
+        try:
+            cyd.backlight(True)
+            d.fill(ZEMIN)
+            yaz_orta(d, 'Ekran kabugu kapali', d.width // 2, d.height // 2 - 12,
+                     YAZI, ZEMIN)
+            yaz_orta(d, 'web paneli > Ayarlar > Ac', d.width // 2,
+                     d.height // 2 + 4, SOLUK, ZEMIN)
+        except Exception:
+            pass
+
     def _veda(self, mesaj):
         """Yeniden baslatma ekrani: acilis logosu (animasyonsuz, ~0.2 sn),
         altinda mesaj. Logo cizilemezse duz yazi."""
@@ -1658,9 +1680,9 @@ class Kabuk:
                       'kalici log kapali: solo ciktisi kaydedilmez', KEHRIBAR)
             return
         elif ne == 'kabuk':
-            self.sor('Ekran kabugu kapansin mi?', 'Ekran projelere bos kalir. '
-                     'Geri acmak icin: web paneli > Ayarlar > acilis ekrani. '
-                     'Kart simdi yeniden baslar.', 'kabuk_kapat')
+            self.sor('Ekran kabugu kapansin mi?', 'Ekran projelere bos kalir, '
+                     'RAM hemen geri doner. Geri acmak icin: web paneli > '
+                     'Ayarlar > Ekran kabugu > Ac.', 'kabuk_kapat')
             return
         elif ne == 'depolama':
             import store
@@ -1712,7 +1734,19 @@ class Kabuk:
                 self._wifi(True)
             return
         elif ne == 'ble':
-            self._ble(not _ble_acik())
+            # Kapaliyken Bluetooth'un RAM'i acilista projelere veriliyor
+            # (main.py _bt_birak); acmak/kapatmak yeniden baslatma ister.
+            if a.get('ble', False):
+                a.save(ble=False)
+                self.sor('BLE kapatildi', 'Yeniden baslatinca ~38 KB RAM '
+                         'projelere doner. Simdi yeniden baslatilsin mi?', 'reset')
+                return
+            import esp32
+            bos = sum(r[1] for r in esp32.idf_heap_info(esp32.HEAP_DATA))
+            uyari = '' if bos >= 44 * 1024 else \
+                ' DIKKAT: bos dahili RAM az (%d KB); BLE acilamayabilir.' % (bos // 1024)
+            self.sor('BLE acilsin mi?', 'BLE ~30-38 KB RAM ayirir, Python RAM '
+                     'azalir. Yeniden baslatma gerekir.' + uyari, 'ble_ac')
             return
         elif ne == 'solo_wifi':
             a.save(solo_wifi=not a.get('solo_wifi', True))

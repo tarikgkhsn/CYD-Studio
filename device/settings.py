@@ -36,6 +36,9 @@ DEFAULTS = {
     # Zayif beslemede son care: brownout korumasini kapatir. RISK: gerilim
     # gercekten cokerse temiz reset yerine flash bozulabilir.
     'disable_bod': False,
+    # Bluetooth (BLE). Kapaliyken acilista ayirdigi dahili RAM (~30 KB)
+    # geri verilir ve Python'a eklenir; acmak yeniden baslatma ister.
+    'ble': False,
     'hostname': 'cyd',
     # Cihazlarim / uzaktan kontrol (cyd.nuvaka.com). Kapaliyken bulut modulu
     # hic yuklenmez. Anahtar esleme ile gelir (panel > Ayarlar > Bulut).

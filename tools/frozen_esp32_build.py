@@ -157,6 +157,8 @@ echo "=== derleme (ilk sefer 10-20 dk) ==="
 # C modulleri (cmod/: _ekran cizim surucusu); stok imajda yok.
 CMOD=""
 if [ "STOK_MU" != "1" ] && [ "C_MODUL_VAR" = "1" ] && [ -f $SRC/cmod/micropython.cmake ]; then CMOD="USER_C_MODULES=$SRC/cmod/micropython.cmake"; fi
+# OLED: ekran C modulu yok, yalniz _bellek (Bluetooth RAM'ini geri alma)
+if [ "STOK_MU" != "1" ] && [ "C_MODUL_VAR" = "0" ] && [ -f $SRC/cmod/oled.cmake ]; then CMOD="USER_C_MODULES=$SRC/cmod/oled.cmake"; fi
 make -C $PORTDIR BOARD=MP_BOARD_ADI $CMOD -j$(nproc) > $ST/build.log 2>&1 || { tail -40 $ST/build.log; echo "DERLEME BASARISIZ"; exit 1; }
 grep -E "^MPY |frozen|firmware.bin|bytes" $ST/build.log | tail -12 || true
 B=$PORTDIR/build-MP_BOARD_ADI
