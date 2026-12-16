@@ -60,12 +60,22 @@ def _mac():
         return ''
 
 
+_son_gc = 0
+
+
 def collect(deep=False, sd_mounted=False):
     """`sd_mounted` must come from the code that did the mounting: statvfs
     on an unmounted /sd quietly falls back to the root filesystem, which
     would otherwise report a card that is not there."""
-    if deep:
+    # MicroPython copu hemen silmez, yigin dolunca toplar: collect'siz
+    # mem_free testere disi cizer (44 -> 2x KB -> 37 KB, gercek sizinti
+    # degil). Gercek bos alani gostermek icin once topla; en cok 1,5 sn'de
+    # bir (96 KB yiginda ~10-20 ms), boylece sik yoklama isi yemez.
+    global _son_gc
+    simdi = time.ticks_ms()
+    if deep or time.ticks_diff(simdi, _son_gc) > 1500:
         gc.collect()
+        _son_gc = simdi
     free = gc.mem_free()
     alloc = gc.mem_alloc()
 

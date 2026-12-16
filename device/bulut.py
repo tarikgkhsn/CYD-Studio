@@ -166,6 +166,11 @@ class Bulut:
         self.kok = 'cyd/d/%s/' % self.id
         self.s = None
         self._al = bytearray()        # gelen WebSocket baytlari
+        # Okuma tamponu bir kez ayrilir: read(n) veri olmasa bile her
+        # cagrida n baytlik yeni tampon ayirip cope atiyordu (bos kartta
+        # saniyede ~12 KB cop, Python RAM testere disi).
+        self._tampon = bytearray(256)
+        self._son_bak = 0
         self._mq = bytearray()        # WebSocket'ten cikan MQTT baytlari
         # ilk deneme acilistan 3 sn sonra: panel once ayaga kalksin
         self._sonraki = time.ticks_add(time.ticks_ms(), 3000)
@@ -416,8 +421,10 @@ class Bulut:
                 return
             elif op == 'yeniden':
                 self.yayinla('yanit', c)
+                self.yayinla('durum', {'cevrimici': False, 'yeniden': True},
+                             kalici=True)
                 self._yaz('uzaktan yeniden baslatma')
-                time.sleep_ms(300)
+                time.sleep_ms(600)          # TLS'teki son baytlar gitsin
                 import machine
                 machine.reset()
             elif op == 'unut':
@@ -480,6 +487,10 @@ class Bulut:
         if self.bitti:
             return
         simdi = time.ticks_ms()
+        # Bos tur kancasi ~20 ms'de bir doner; 100 ms'de bir bakmak yeter.
+        if time.ticks_diff(simdi, self._son_bak) < 100:
+            return
+        self._son_bak = simdi
         if self.s is None:
             if time.ticks_diff(simdi, self._sonraki) < 0:
                 return
@@ -489,13 +500,14 @@ class Bulut:
                 self._kop(e)
             return
         try:
+            mv = memoryview(self._tampon)
             for _ in range(4):
-                p = self.s.read(256)
-                if p is None:
+                n = self.s.readinto(self._tampon)
+                if n is None:
                     break
-                if not p:
+                if not n:
                     raise OSError('baglanti kapandi')
-                self._al.extend(p)
+                self._al.extend(mv[:n])
                 self._son_gelen = simdi
                 if len(self._al) > 20000:
                     raise OSError('tampon tasti')
