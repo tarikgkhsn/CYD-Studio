@@ -633,6 +633,7 @@ function poll(){
       var d=document.createElement('div');
       d.innerHTML='<span class="src">'+esc(src)+'</span><span class="msg '+c+'">'+esc(t)+'</span>';
       box.appendChild(d);added=true});
+    if(added)sonSatir=Date.now();
     while(box.childNodes.length>600)box.removeChild(box.firstChild);
     if(added&&stick)box.scrollTop=box.scrollHeight;
     var run=(st.jobs||[]).filter(function(j){return j.running});
@@ -1195,8 +1196,18 @@ api('/api/caps').then(function(r){
 }).catch(function(){});
 
 dilUygula();list();status();poll();
-setInterval(status,2000);
-setInterval(poll,900);
+/* Yoklama kartin RAM'ini ve islemcisini yer: sekme gorunmuyorsa hic sorma;
+   proje calismiyor ve son 10 sn'de yeni satir yoksa yavasla (log 3 sn,
+   durum 5 sn). Proje calisirken ya da satir akarken eskisi gibi hizli. */
+var sonSatir=0,sonPoll=0,sonStatus=0;
+setInterval(function(){
+  if(document.hidden)return;
+  var n=Date.now(),calisan=(st.jobs||[]).some(function(j){return j.running}),
+      canli=calisan||n-sonSatir<10000;
+  if(n-sonPoll>=(canli?900:3000)){sonPoll=n;poll()}
+  if(n-sonStatus>=(canli?2000:5000)){sonStatus=n;status()}
+},300);
+document.addEventListener('visibilitychange',function(){if(!document.hidden){sonPoll=sonStatus=0}});
 </script>
 </body>
 </html>

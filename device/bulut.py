@@ -410,7 +410,8 @@ class Bulut:
             elif op == 'log':
                 sure = min(int(k.get('sure', 90)), 300)
                 if not self._log_bitis:
-                    self._log_seq = m.log_since(1 << 30)[1]
+                    # izleyici yeni acildi: son 20 satiri da gonder (bos ekran olmasin)
+                    self._log_seq = max(0, m.log_since(1 << 30)[1] - 20)
                 self._log_bitis = time.ticks_add(time.ticks_ms(), sure * 1000)
                 return
             elif op == 'yeniden':
