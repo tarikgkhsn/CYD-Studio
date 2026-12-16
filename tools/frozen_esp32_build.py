@@ -54,9 +54,14 @@ ROOT = os.path.dirname(HERE)
 
 CEKIRDEK = ['runtime', 'jobs', 'sysinfo', 'logstore', 'settings', 'netmgr',
             'store', 'server']
-BOARD = 'cyd'
-CIKTI = 'micropython-esp32-cydstudio.bin'
-MP_BOARD = 'CYD_STUDIO'
+# --board oled: the same frozen core and RAM diet for the ESP32 OLED board.
+# The C display driver (cmod/_ekran) is ILI9341-only, so only the CYD gets it.
+BOARD = sys.argv[sys.argv.index('--board') + 1] if '--board' in sys.argv else 'cyd'
+KARTLAR = {'cyd': ('micropython-esp32-cydstudio.bin', 'CYD_STUDIO', '1'),
+           'oled': ('micropython-esp32-oled.bin', 'OLED_STUDIO', '0')}
+if BOARD not in KARTLAR:
+    sys.exit('bilinmeyen kart: %s (cyd | oled)' % BOARD)
+CIKTI, MP_BOARD, C_MODUL = KARTLAR[BOARD]
 HEAP_KB = 96               # --heap N overrides
 
 
@@ -141,17 +146,17 @@ CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT=y
 SDKEOF
 rm -f $PORTDIR/build-MP_BOARD_ADI/sdkconfig   # yeni varsayilanlar uygulansin
-printf '# CYD Studio - CYD icin dondurulmus cekirdek (tools/frozen_esp32_build.py uretir).\ninclude("$(PORT_DIR)/boards/manifest.py")\nfreeze("%s/modules")\n' "$ST" > $BD/manifest.py
-cp $BD/manifest.py $SRC/firmware/esp32-frozen-manifest.py
+printf '# CYD Studio - BOARD_ADI icin dondurulmus cekirdek (tools/frozen_esp32_build.py uretir).\ninclude("$(PORT_DIR)/boards/manifest.py")\nfreeze("%s/modules")\n' "$ST" > $BD/manifest.py
+cp $BD/manifest.py $SRC/firmware/MANIFEST_ADI
 fi
 cat > $BD/board.json <<'EOF'
-{"deploy": ["../deploy.md"], "docs": "", "features": [], "id": "CYD_STUDIO", "images": [], "mcu": "esp32", "product": "CYD Studio", "thumbnail": "", "url": "", "vendor": "CYD Studio"}
+{"deploy": ["../deploy.md"], "docs": "", "features": [], "id": "MP_BOARD_ADI", "images": [], "mcu": "esp32", "product": "CYD Studio", "thumbnail": "", "url": "", "vendor": "CYD Studio"}
 EOF
 echo "=== sahne ==="; ls $ST/modules 2>/dev/null | tr '\n' ' '; echo
 echo "=== derleme (ilk sefer 10-20 dk) ==="
 # C modulleri (cmod/: _ekran cizim surucusu); stok imajda yok.
 CMOD=""
-if [ "STOK_MU" != "1" ] && [ -f $SRC/cmod/micropython.cmake ]; then CMOD="USER_C_MODULES=$SRC/cmod/micropython.cmake"; fi
+if [ "STOK_MU" != "1" ] && [ "C_MODUL_VAR" = "1" ] && [ -f $SRC/cmod/micropython.cmake ]; then CMOD="USER_C_MODULES=$SRC/cmod/micropython.cmake"; fi
 make -C $PORTDIR BOARD=MP_BOARD_ADI $CMOD -j$(nproc) > $ST/build.log 2>&1 || { tail -40 $ST/build.log; echo "DERLEME BASARISIZ"; exit 1; }
 grep -E "^MPY |frozen|firmware.bin|bytes" $ST/build.log | tail -12 || true
 B=$PORTDIR/build-MP_BOARD_ADI
@@ -167,7 +172,9 @@ grep -E "^CONFIG_(MBEDTLS_SSL_PROTO_DTLS|MBEDTLS_DYNAMIC_BUFFER|MBEDTLS_DYNAMIC_
 cp $B/firmware.bin $SRC/firmware/CIKTI_ADI
 echo "=== bitti ==="; ls -l $SRC/firmware/CIKTI_ADI
 '''.replace('SRC_YOLU', SRC).replace('CEKIRDEK_LISTE', ' '.join(CEKIRDEK)) \
-   .replace('MP_BOARD_ADI', MP_BOARD).replace('BOARD_ADI', BOARD)
+   .replace('MP_BOARD_ADI', MP_BOARD).replace('BOARD_ADI', BOARD) \
+   .replace('C_MODUL_VAR', C_MODUL) \
+   .replace('MANIFEST_ADI', 'esp32-frozen-manifest.py' if BOARD == 'cyd' else 'esp32-%s-frozen-manifest.py' % BOARD)
 
 
 def wsl(script, timeout):
@@ -189,7 +196,7 @@ if '--check' in sys.argv:
     sys.exit(wsl(KONTROL, 120))
 
 stok = '1' if '--stock' in sys.argv else '0'
-cikti = CIKTI if stok == '0' else 'micropython-esp32-cydstudio-stock.bin'
+cikti = CIKTI if stok == '0' else CIKTI.replace('.bin', '-stock.bin')
 print('WSL on kosullari:')
 if wsl(KONTROL, 120) != 0:
     sys.exit(1)

@@ -29,7 +29,7 @@ not have.
 |---|---|---|---|---|
 | **CYD** (ESP32-2432S028R, "Cheap Yellow Display") | ESP32 | 320x240 ILI9341 display, XPT2046 touch, SD slot, RGB LED, LDR, speaker | **Custom image** (frozen core, fixed 96 KB heap, RAM diet) | up to 10 (8 normal + 2 thread) |
 | **NodeMCU** | ESP8266 | on-board LED, A0 analog input | **Custom image** (frozen core, asyncio) | 3 normal (no threads) |
-| **ESP32 OLED** | ESP32 | 128x64 SSD1306 OLED | Stock MicroPython v1.28, core on the filesystem | 4+ |
+| **ESP32 OLED** | ESP32 | 128x64 SSD1306 OLED; boot logo, then IP / WiFi / CPU / RAM | **Custom image** (frozen core, fixed 96 KB heap, RAM diet): 57 KB DRAM free with WiFi up (stock: 33) | 4+ |
 
 All numbers in this repository were **measured on the boards**, not estimated.
 
@@ -145,8 +145,9 @@ python tools/deploy.py --board cyd --port COM3 --frozen --samples --reset
 # NodeMCU (custom firmware on the board)
 python tools/deploy_mpy.py --board nodemcu --port COM4 --frozen --samples --reset
 
-# ESP32 OLED (stock firmware): the core goes to the filesystem
-python tools/deploy.py --board oled --port COM6 --samples
+# ESP32 OLED (custom firmware: firmware/micropython-esp32-oled.bin,
+# built with tools/frozen_esp32_build.py --board oled)
+python tools/deploy.py --board oled --port COM6 --frozen --samples
 
 # Watch the boot log
 python tools/bootlog.py COM3 25

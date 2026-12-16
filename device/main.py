@@ -51,6 +51,9 @@ def _splash(settings, ip, mode, where):
         t = _ACILIS_TAMPON[0]
         _ACILIS_TAMPON[0] = None
         return kabuk.acilis(alt + [where], tampon=t)
+    if hasattr(cyd, 'bilgi'):
+        cyd.logo()                     # kucuk ekran (OLED): logo, sonra bilgi
+        return cyd.bilgi(_bilgi_satirlari(settings, ip, mode))
     satirlar = [BANNER]
     if mode == 'ap':
         satirlar.append('AP: ' + str(settings.get('ap_ssid')))
@@ -61,6 +64,71 @@ def _splash(settings, ip, mode, where):
         satirlar.append(ip)
     satirlar.append(where)
     return cyd.splash(satirlar)
+
+
+def _bilgi_satirlari(settings, ip, mode, mgr=None):
+    """Kucuk ekranin durum satirlari (16 karakter). WiFi ayari yoksa kart
+    kendi agini acar: o zaman agin adi, sifresi ve adresi yazilir."""
+    import machine
+    import runtime
+    if mode == 'ap':
+        s = ['AP ' + str(settings.get('ap_ssid') or 'CYD-Studio'),
+             'Sifre ' + str(settings.get('ap_password') or 'cyd12345'),
+             '192.168.4.1']
+    elif mode == 'sta':
+        s = [ip]
+        try:
+            import network
+            w = network.WLAN(network.STA_IF)
+            s.append('%s %ddBm' % (str(w.config('essid'))[:9],
+                                   w.status('rssi')))
+        except Exception:
+            s.append('WiFi bagli')
+    else:
+        s = ['Ag yok']
+    s.append('CPU %dMHz' % (machine.freq() // 1000000))
+    s.append('RAM %dK DRAM %dK' % (gc.mem_free() // 1024,
+                                     runtime.dram() // 1024))
+    if mgr is not None and mode != 'ap':
+        s.append('Calisan: %d proje' % len(mgr.running_jobs()))
+    return s
+
+
+def _bilgi_tazele(srv, mgr, settings, ip, mode):
+    """Kucuk ekrandaki bilgileri ~10 sn'de bir yeniler (yalniz degistiyse
+    cizer). Ekrani kullanan bir proje calisirken dokunmaz; o bitince bilgi
+    ekrani geri gelir. Kabuklu kartta (CYD) ve splash kapaliyken yok."""
+    if not hasattr(srv, 'bosta') or _kabuk_var() \
+            or not settings.get('splash', True):
+        return
+    try:
+        import cyd
+        if not hasattr(cyd, 'bilgi'):
+            return
+    except Exception:
+        return
+    asil = srv.bosta
+    son = [time.ticks_ms(), None]
+
+    def bosta():
+        now = time.ticks_ms()
+        if time.ticks_diff(now, son[0]) > 10000:
+            son[0] = now
+            try:
+                kullanan = getattr(cyd, 'EKRANI_KULLANAN', ())
+                if not any(j.name in kullanan for j in mgr.running_jobs()):
+                    import netmgr
+                    st = getattr(netmgr, '_state', {})
+                    s = _bilgi_satirlari(settings, st.get('ip', ip),
+                                         st.get('mode', mode), mgr)
+                    if s != son[1]:
+                        son[1] = s
+                        cyd.bilgi(s)
+            except Exception as e:
+                print('bilgi ekrani:', e)
+        if asil is not None:
+            asil()
+    srv.bosta = bosta
 
 
 def _dosya_akit(srv):
@@ -425,6 +493,7 @@ def _boot():
         print('web paneli kapali (ayar: web=false)')
     _dram('soket sonrasi')
     _kabuk_baslat(srv, mgr, guvenli)
+    _bilgi_tazele(srv, mgr, settings, ip, mode)
     _ag_bekcisi(srv)
     _saglam_say(srv)
     # Thread'siz kartta projeler sunucuyla ayni is parcaciginda kosar;

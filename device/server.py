@@ -64,17 +64,19 @@ autostart_list = settings.autostart_list
 
 
 def _veda_ekrani(mesaj):
-    """Yeniden baslamadan once ekran kabugu olan kartta (CYD) acilis logosu
-    ve mesaj. Kabuksuz kartta ya da ekran kapaliysa (splash: false) hicbir
-    sey yapmaz; hata yeniden baslatmayi asla engellemez."""
+    """Yeniden baslamadan once logo: kabuklu kartta (CYD) logo ve mesaj,
+    kendi logosu olan kucuk ekranli kartta (OLED) yalniz logo. Ekran
+    kapaliysa (splash: false) hicbir sey yapmaz; hata yeniden baslatmayi
+    asla engellemez."""
     try:
         if not settings.get('splash', True):
             return
         import cyd
-        if not getattr(cyd, 'OZELLIKLER', {}).get('kabuk'):
-            return
-        import kabuk
-        kabuk.acilis([mesaj], animasyon=False)
+        if getattr(cyd, 'OZELLIKLER', {}).get('kabuk'):
+            import kabuk
+            kabuk.acilis([mesaj], animasyon=False)
+        elif hasattr(cyd, 'logo'):
+            cyd.logo(0)
     except Exception:
         pass
 

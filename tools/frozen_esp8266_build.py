@@ -69,6 +69,10 @@ export PATH=$HOME/xtensa-lx106-elf/bin:$PATH
 rm -rf $ST && mkdir -p $ST/modules
 for f in CEKIRDEK_LISTE; do cp $SRC/device/$f.py $ST/modules/; done
 cp $SRC/boards/BOARD_ADI/*.py $ST/modules/
+# main.py'nin asil kodu da gomulur (cyd_main): kaynak olarak derlenince
+# ~36 KB'lik heap'e sigmiyordu, .mpy olarak da 8 KB RAM yiyordu. Kartta
+# tek satirlik main.py kalir (tools/deploy_mpy.py --frozen yazar).
+cp $SRC/device/main.py $ST/modules/cyd_main.py
 # Tek tirnak: $(PORT_DIR) manifest araci icin literal kalmali, bash acmamali.
 printf '# CYD Studio - NodeMCU icin dondurulmus cekirdek (tools/frozen_esp8266_build.py uretir).\n# Stok listeyi koru, ustune asyncio (normal mod gorevleri) ve bizim moduller.\ninclude("$(PORT_DIR)/boards/manifest.py")\ninclude("$(MPY_DIR)/extmod/asyncio")\nfreeze("%s/modules")\n' "$ST" > $ST/manifest.py
 # execfile: normal mod donusturulmus kaynagi DOSYADAN derler (string heap'e

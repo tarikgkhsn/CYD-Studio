@@ -143,12 +143,31 @@ for local, remote in hedefler:
     else:
         failed += 1
 
+# main.py kaynak olarak acilista derlenirse ESP8266'nin ~36 KB'lik heap'ine
+# sigmiyor (21 KB'lik main.py acilista MemoryError verdi, 16 Ara 2026).
+# Asil kod cyd_main.mpy olarak gider; kartta tek satirlik bir main.py kalir.
+# Kurtarma yolu ayni: main.py'yi silmek/adini degistirmek yine yeterli.
+KOPRU = os.path.join(BUILD, 'main.py')
+with open(KOPRU, 'w') as f:
+    f.write('import cyd_main  # asil kod cyd_main.mpy (tools/deploy_mpy.py)\n')
+
 for ad in AYNEN:
     # Kart profili ayni adli bir dosya veriyorsa o kazanir (ornegin
     # ESP8266'nin sade index.html'i cekirdekteki 36 KB'lik panelin yerine).
     src = os.path.join(BOARD_DIR, ad)
     if not os.path.exists(src):
         src = os.path.join(DEV, ad)
+    if ad == 'main.py' and FROZEN:
+        src = KOPRU                    # cyd_main firmware'in icinde
+    elif ad == 'main.py' and os.path.exists(src):
+        out = os.path.join(BUILD, 'cyd_main.mpy')
+        if derle(src, out) and yukle(out, 'cyd_main.mpy'):
+            sent += 1
+            print('  %-14s %5d -> %5d bayt (cyd_main.mpy)'
+                  % (ad, os.path.getsize(src), os.path.getsize(out)))
+            src = KOPRU
+        else:
+            failed += 1
     if os.path.exists(src):
         if yukle(src, ad):
             sent += 1
@@ -177,7 +196,7 @@ if WITH_SAMPLES and os.path.isdir(SAMPLES):
 # normal modda ise .mpy yuklendigi icin .py kalmamali.
 print('\n--- golgeleyen kopyalar siliniyor ---')
 if FROZEN:
-    adlar = [a[:-3] for a in DERLE] + ['cyd'] + [
+    adlar = [a[:-3] for a in DERLE] + ['cyd', 'cyd_main'] + [
         a[:-3] for a in os.listdir(BOARD_DIR) if a.endswith('.py') and a != 'cyd.py']
     silinecek = [a + u for a in adlar for u in ('.py', '.mpy')]
 else:

@@ -252,11 +252,17 @@ def _oled_bul():
     return None, None, None
 
 
+EKRANI_KULLANAN = set()   # ekrani acmis projeler (main._bilgi_tazele)
+
+
 def display(rotation=None, bgr=None):
     """OLED'i tembel olusturur. rotation/bgr parametreleri CYD ile uyum
     icin kabul edilir; SSD1306'da renk duzeni yoktur."""
     global _display, _i2c, _pins
     warn_shared_display()
+    j = job_name()
+    if j:                      # bilgi ekrani bu proje calisirken cizmesin
+        EKRANI_KULLANAN.add(j)
     if _display is None:
         i2c, adres, pins = _oled_bul()
         if i2c is None:
@@ -344,16 +350,40 @@ def mount_sd(path='/sd'):
     return None
 
 
-def splash(lines, rotation=None, color=WHITE, bg=BLACK, scale=1):
+def logo(sure_ms=1800):
+    """Acilis logosu (tools/logo_oled_uret.py -> logo_oled.py, flash'ta).
+    SSD1306 tamponuna dogrudan kopyalanir: ikinci kopya, framebuf yok."""
     d = display()
-    d.auto = False
-    d.fill(bg)
-    y = 0
-    for ln in lines:
-        d.text(str(ln), 0, y, color, bg, scale)
-        y += 9 * scale
-        if y >= d.height:
-            break
-    d.auto = True
-    d.show()
+    try:
+        import logo_oled
+        d.oled.buffer[:] = logo_oled.LOGO
+        d.oled.show()
+        if sure_ms:
+            time.sleep_ms(sure_ms)
+        return True
+    except Exception as e:
+        print('logo:', e)
+        return False
+
+
+def bilgi(satirlar):
+    """Durum ekrani: ters renkli baslik + en cok 5 satir (16 karakter)."""
+    d = display()
+    o = d.oled
+    o.fill(0)
+    o.fill_rect(0, 0, OLED_W, 11, 1)
+    o.text('CYD Studio', (OLED_W - 80) // 2, 2, 0)
+    y = 14
+    for ln in satirlar[:5]:
+        o.text(str(ln)[:16], 0, y, 1)
+        y += 10
+    o.show()
     return d
+
+
+def splash(lines, rotation=None, color=WHITE, bg=BLACK, scale=1):
+    """Acilis: once logo, sonra bilgi ekrani. lines[0] baslik ise atlanir."""
+    logo()
+    if lines and str(lines[0]) == 'CYD Studio':
+        lines = lines[1:]
+    return bilgi(lines)

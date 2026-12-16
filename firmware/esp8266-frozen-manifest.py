@@ -2,4 +2,4 @@
 # Stok listeyi koru, ustune asyncio (normal mod gorevleri) ve bizim moduller.
 include("$(PORT_DIR)/boards/manifest.py")
 include("$(MPY_DIR)/extmod/asyncio")
-freeze("/root/cydstudio-frozen/modules")
+freeze("/home/nvk/cydstudio-frozen/modules")

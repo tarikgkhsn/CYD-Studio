@@ -28,7 +28,7 @@ kartta olmayan donanımın düğmelerini kendisi gizler.
 |---|---|---|---|---|
 | **CYD** (ESP32-2432S028R, "Cheap Yellow Display") | ESP32 | 320x240 ILI9341 ekran, XPT2046 dokunmatik, SD, RGB LED, LDR, hoparlör | **Özel imaj** (çekirdek dondurulmuş, sabit 96 KB heap, RAM diyeti) | 10'a kadar (8 normal + 2 thread) |
 | **NodeMCU** | ESP8266 | dahili LED, A0 analog | **Özel imaj** (çekirdek dondurulmuş, asyncio) | 3 normal (thread yok) |
-| **ESP32 OLED** | ESP32 | 128x64 SSD1306 OLED | Stok MicroPython v1.28, çekirdek dosya sisteminde | 4+ |
+| **ESP32 OLED** | ESP32 | 128x64 SSD1306 OLED; açılışta logo, sonra IP / WiFi / işlemci / RAM | **Özel imaj** (çekirdek gömülü, sabit 96 KB heap, RAM diyeti): WiFi açıkken 57 KB DRAM boş (stokta 33) | 4+ |
 
 Bu depodaki bütün sayılar **kart üzerinde ölçülmüştür**, tahmin değildir.
 
@@ -141,8 +141,9 @@ python tools/deploy.py --board cyd --port COM3 --frozen --samples --reset
 # NodeMCU (özel firmware kartta)
 python tools/deploy_mpy.py --board nodemcu --port COM4 --frozen --samples --reset
 
-# ESP32 OLED (stok firmware): çekirdek dosya sistemine gider
-python tools/deploy.py --board oled --port COM6 --samples
+# ESP32 OLED (özel firmware: firmware/micropython-esp32-oled.bin,
+# tools/frozen_esp32_build.py --board oled ile derlenir)
+python tools/deploy.py --board oled --port COM6 --frozen --samples
 
 # Açılış logunu izle
 python tools/bootlog.py COM3 25
