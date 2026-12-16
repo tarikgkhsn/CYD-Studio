@@ -156,12 +156,96 @@ input[type=checkbox]{width:auto;margin-right:6px;vertical-align:-2px}
 .sd-aciklama{white-space:pre-wrap;line-height:1.55;border-left:3px solid var(--acc);padding:4px 0 4px 12px;margin:6px 0 12px}
 .sd-dosyalar div{display:flex;gap:10px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line)}
 .sd-dugmeler{display:flex;gap:8px;align-items:center;margin-top:14px}
+.ry-ust{color:var(--dim);margin-bottom:10px}.ry-ust b{color:var(--tx)}
+.ry-uyari{border:1px solid #9e6a03;background:#2b2111;color:#e3b341;border-radius:8px;padding:9px 11px;margin-bottom:10px}
+.ry-satir{display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.ry-kaz{text-align:right;color:var(--acc2);font-weight:600;white-space:nowrap}.ry-not{color:var(--dim);font-size:11px;font-weight:400}
+
+/* ===== 2026 gorunum: cyd.nuvaka.com ile ayni renk ve yazi ailesi =====
+   Yapi ayni, yalniz gorunus; kod ve log yine es aralikli yazi. */
+:root{--bg:#0F1115;--panel:#161922;--panel2:#1E222D;--line:#2A2F3C;--tx:#E6E8EC;--dim:#9AA1AD;
+--acc:#2DD4BF;--acc2:#3FB37F;--warn:#E0A23C;--err:#E5635F;--blue:#7CC4FF;--pur:#C7A6FF;--teal:#2DD4BF;--code:#0B0D11;
+--ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+--mono:ui-monospace,"JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace}
+body{font:13.5px/1.5 var(--ui);background:var(--bg)}
+textarea,#log,kbd,.f .n,.tb .nm,#docBody code,#docBody pre{font-family:var(--mono)}
+header{background:linear-gradient(180deg,#171b24,#141821);padding:8px 14px;gap:8px;border-bottom:1px solid var(--line)}
+h1{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;letter-spacing:.2px;margin-right:6px}
+h1 .logo{width:24px;height:24px;flex:none}
+h1 i{color:var(--teal);font-style:normal;font-weight:600}
+.pill{font-size:11.5px;padding:3px 10px;background:var(--panel2);border-color:var(--line);color:var(--dim)}
+.pill.on{background:rgba(63,179,127,.12);border-color:rgba(63,179,127,.45);color:var(--acc2)}
+button{font-family:var(--ui);font-size:12.5px;padding:6px 12px;border-radius:8px;background:var(--panel2);border-color:var(--line);transition:background .15s,border-color .15s,color .15s,transform .05s}
+button:hover{background:#262B37;border-color:#3A4150}
+button:active{transform:translateY(1px)}
+button.p{background:var(--teal);border-color:var(--teal);color:#04201C;font-weight:650}
+button.p:hover{background:#5EE6D3;border-color:#5EE6D3}
+button.d{background:transparent;border-color:rgba(229,99,95,.45);color:#F09A97}
+button.d:hover{background:rgba(229,99,95,.12)}
+button.mini{border-radius:6px;padding:3px 8px}
+button.mini.g{background:rgba(63,179,127,.12);border-color:rgba(63,179,127,.45);color:var(--acc2)}
+button.mini.g:hover{background:rgba(63,179,127,.22)}
+aside,#sys,.tb,.lh{background:var(--panel)}
+aside{width:270px}
+.ah{padding:10px 12px}
+.ah b{font-size:11px;letter-spacing:1px}
+#ara{font-family:var(--ui);padding:7px 10px;border-radius:8px;background:var(--code)}
+#ara:focus,input:focus,textarea:focus{border-color:var(--teal);outline:0;box-shadow:0 0 0 3px rgba(45,212,191,.15)}
+.f{padding:8px 12px;border-bottom:1px solid rgba(42,47,60,.6);gap:7px}
+.f:hover{background:#1A1E28}
+.f.sel{background:rgba(45,212,191,.08);box-shadow:inset 3px 0 0 var(--teal)}
+.f .n{font-size:12.5px}
+.f.run .n{color:var(--acc2)}
+.mod{border-radius:5px}
+.tb{padding:8px 12px;gap:7px}
+textarea{background:var(--code);padding:14px 16px;font-size:13px;line-height:1.6}
+.lh{padding:6px 12px}
+select{font-family:var(--ui);background:var(--code);border-radius:6px;padding:4px 8px}
+#log{background:#090B0E;padding:8px 12px;font-size:12px}
+#log .src{color:var(--pur)}
+#sys{width:270px}
+.sh{background:transparent;color:var(--dim);font-weight:600;padding:12px 14px 6px;border-bottom:0;letter-spacing:1px}
+.mt{margin:6px 10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.mt .k{font-size:11.5px}
+.mt .k span:last-child{font-weight:600}
+.bar{height:7px;background:var(--code);border-radius:6px}
+.bar i{background:linear-gradient(90deg,#2DD4BF,#3FB37F);border-radius:6px}
+.bar i.mid{background:linear-gradient(90deg,#E0A23C,#E7B85A)}
+.bar i.hi{background:linear-gradient(90deg,#E5635F,#EF8A86)}
+.kv{padding:6px 14px;font-size:12px}
+.mask{background:rgba(6,8,12,.72);backdrop-filter:blur(3px)}
+.modal{background:var(--panel);border-color:var(--line);border-radius:14px;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.modal h2{font-size:16px}
+input{font-family:var(--ui);padding:8px 10px;border-radius:8px;background:var(--code)}
+#toast{border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.4);border-color:var(--line)}
+.chip{background:rgba(63,179,127,.12);border-color:rgba(63,179,127,.45)}
+::-webkit-scrollbar-thumb{background:#2A2F3C}
+@media(max-width:1180px){#pUp{display:none}}
+@media(max-width:1040px){#pIp{display:none}header button{padding:6px 9px}}
+@media(max-width:900px){aside{width:220px}}
+.f .n{display:flex;flex-direction:column;line-height:1.3}
+.f .n small{font-family:var(--ui);font-size:10.5px;color:var(--dim);font-weight:400}
+.f .acts{gap:4px}
+.ramalt{display:flex;justify-content:space-between;align-items:center;margin-top:7px;font-size:10.5px;color:var(--dim)}
+button.ramyol{background:rgba(45,212,191,.1);border-color:rgba(45,212,191,.4);color:var(--teal);font-weight:600}
+button.ramyol:hover{background:rgba(45,212,191,.2)}
+@media(max-width:700px){
+body{height:auto;min-height:100vh;overflow:auto}
+header{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}header::-webkit-scrollbar{display:none}
+header .sp{flex:0 0 4px}#pIp,#pUp{display:none}
+main{flex-direction:column}
+aside{width:100%;max-height:42vh;border-right:0;border-bottom:1px solid var(--line)}
+.col{min-height:80vh}
+textarea{min-height:42vh}
+#log{height:34vh}#log .src{min-width:60px}
+.tb{gap:6px}.tb .nm{max-width:100%;flex:1 0 100%}
+}
 </style>
 </head>
 <body>
 
 <header>
-  <h1>CYD<i>·</i>Studio</h1>
+  <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13.5" fill="none" stroke="#70c8ff" stroke-opacity=".35"/><path d="M21.1 9.9A8 8 0 1 0 21.1 22.1" fill="none" stroke="#8bdcff" stroke-width="2.8" stroke-linecap="round"/><path d="M13.6 12.6 18.4 16l-4.8 3.4" fill="none" stroke="#e8f8ff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="16" r="1.1" fill="#8bdcff"/></svg>CYD <i>Studio</i></h1>
   <span class="pill" id="pRun">bosta</span>
   <span class="pill" id="pIp">-</span>
   <span class="pill" id="pRam">-</span>
@@ -228,6 +312,7 @@ while not cyd.should_stop():
     <div class="mt">
       <div class="k"><span data-t="pyRam" data-tt="pyRamTip"></span><span id="mRam">-</span></div>
       <div class="bar"><i id="bRam2" style="width:0"></i></div>
+      <div class="ramalt"><span data-t="bosToplam"></span><button class="mini ramyol" id="bRamYol" onclick="ramYollari()" data-t="ramYol"></button></div>
     </div>
     <div class="mt">
       <div class="k"><span data-t="dahiliFlash"></span><span id="mFl">-</span></div>
@@ -369,6 +454,15 @@ while not cyd.should_stop():
   <div id="docBody"></div>
 </div></div>
 
+<div class="mask" id="mRamYol"><div class="modal">
+  <h2 data-t="ry_baslik"></h2>
+  <div id="ryBody"></div>
+  <div class="mb">
+    <button onclick="$('mRamYol').className='mask'" data-t="kapat"></button>
+    <button class="p" style="display:none" id="ryDevam" data-t="ry_devam"></button>
+  </div>
+</div></div>
+
 <div class="mask" id="mMagaza"><div class="modal doc">
   <div class="docbar">
     <b data-t="magaza"></b>
@@ -393,7 +487,7 @@ function $(i){return document.getElementById(i)}
    karta tek bayt maliyeti yok. Karttan gelen log satirlari cevrilmez -
    onlar icerik. Sade panel (boards/nodemcu) ayni anahtarlari kullanir. */
 var DIL={
-tr:{bulutAyar:'Bulut — Cihazlarım (uzaktan kontrol)',bulutYok:'Kart bir hesaba bağlı değil. cyd.nuvaka.com/devices sayfasında "Cihaz ekle" de, çıkan 8 haneli kodu buraya yaz.',bulutKodYer:'8 haneli kod',bulutEsleBtn:'Eşle',bulutEsleNot:'Bağlantı şifreli (TLS). Açıkken yaklaşık 5 KB RAM kullanır; kapalıyken hiç.',bulutAcBtn:'Aç',bulutKapatBtn:'Kapat',bulutUnutBtn:'Anahtarı sil',bulutBagli:'bağlı',bulutBaglaniyor:'bağlanıyor',bulutYenidenBaslat:'yeniden başlatınca bağlanır',bulutReset:'Bulut yeniden başlatınca bağlanır. Kart şimdi yeniden başlasın mı?',bulutKod8:'kod 8 haneli olmalı',bulutEslendi:'kart hesabına bağlandı',bulutUnutSor:'Karttaki bulut anahtarı silinsin mi? Kartı cyd.nuvaka.com/devices sayfasından da kaldır.',bulutUnutuldu:'anahtar silindi',begeni:'beğeni',dosya:'dosya',geri:'Geri',projeBulundu:'proje',cihazdaVar:'cihazda var',farkliSurum:'cihazda farklı sürümü var',tumKartlar:'tüm kartlar',tumKat:'tüm kategoriler',kat_led:'LED',kat_sicaklik:'Sıcaklık',kat_isik:'Işık',kat_hareket:'Hareket',kat_ekran:'Ekran',kat_dokunmatik:'Dokunmatik',kat_buton:'Buton',kat_ag:'Ağ/HTTP',kat_ble:'BLE',kat_ses:'Ses',kat_motor:'Motor/röle',kat_depolama:'SD',kat_haberlesme:'I2C/SPI',kat_oyun:'Oyun',kat_arac:'Araç',kat_egitim:'Eğitim',magazaIndirCalistir:'İndir+çalıştır',cihazAyar:'Cihaz',cihazNot:'Kartın ekranındaki Ayarlar ile aynı ayarlar. Değişiklik hemen kaydedilir.',cihazEski:'bu firmware bu ayarı desteklemiyor, kartı güncelle',cihazReset:'Bu ayar yeniden başlatınca geçerli. Kart şimdi yeniden başlasın mı?',yenidenBasliyor:'kart yeniden başlıyor…',ci_parlaklik:'Parlaklık',ci_ekran_uyku:'Ekran uykusu',ci_tik_sesi:'Dokunma sesi',ci_cpu_freq:'İşlemci',ci_wifi_pm:'WiFi tasarruf',ci_solo_wifi:'Solo modda WiFi',ci_usb_kopru:'USB köprüsü',ci_log_satir:'Canlı log',ci_kalici_log:'Kalıcı log',ci_ble:'Bluetooth (BLE)',bleSor:'BLE açılınca yaklaşık 30–38 KB RAM ayrılır, Python RAM\'i azalır; kart yeniden başlar. Emin misin?',bleAz:'DİKKAT: şu an boş dahili RAM {k} KB; BLE açılamayabilir.',acik:'açık',kapali:'kapalı',oto:'otomatik (ışık sensörü)',satir:'satır',tara:'Tara',agBulundu:' ağ bulundu, listeden seç',magaza:'Mağaza',magazaAra:'ara: led, sıcaklık, ekran…',magazaNot:'cyd.nuvaka.com Atölyesi: paylaşılan projeleri ara, İndir deyince dosya karta yazılır.',magazaYok:'eşleşen proje yok',magazaOffline:'cyd.nuvaka.com erişilemiyor (internet var mı?)',magazaIndir:'İndir',magazaAc:'Sitede aç',magazaInd:'indirme',magazaIndi:' dosya karta indirildi',magazaVar:' zaten var. Üzerine yazılsın mı?',uygulamalar:'Uygulamalar:',bosta:'boşta',projeCalisiyor:' proje çalışıyor',baglantiYok:'bağlantı yok',
+tr:{ramYol:'⚡ RAM artır',bosToplam:'boş / toplam',ry_baslik:'RAM artırma yolları',ry_simdi:'Şu an boş:',dahiliKisa:'dahili',ry_hemen:'hemen',ry_reset:'yeniden başlatınca',ry_kapat:'Kapat',ry_kabuk:'Ekran kabuğu',ry_kabukNot:'Masaüstü kapanır; ekran projelere kalır. Panelden geri açılır.',ry_bulut:'Bulut (uzaktan kontrol)',ry_bulutNot:'Siteden yönetim durur; şifreli bağlantı kapanır.',ry_log:'Canlı log 100 → 40 satır',ry_logNot:'Panelde daha az geçmiş satır görünür.',ry_usb:'USB köprüsü',ry_usbNot:'USB üzerinden panel/REPL köprüsü kapanır.',ry_ble:'Bluetooth (BLE)',ry_bleNot:'BLE projeleri çalışmaz; RAM projelere verilir.',ry_proje:'Çalışan proje',ry_projeNot:'Proje durdurulur.',ry_yok:'Kapatılabilecek bir şey açık değil.',ry_solo:'Tek bir projeye kartın tüm RAM\'ini vermek için: projeyi Solo modda çalıştır.',ry_tamam:'kapatıldı, RAM geri döndü',ry_devam:'Yine de BLE\'yi aç, yeniden başlat',ry_bleUyari:'BLE açılınca yaklaşık 30 KB dahili RAM ister; şu an {k} KB boş, yetmeyebilir. Aşağıdakilerden birini kapatıp RAM açabilir ya da yine de açıp kartı yeniden başlatabilirsin.',bulutAyar:'Bulut — Cihazlarım (uzaktan kontrol)',bulutYok:'Kart bir hesaba bağlı değil. cyd.nuvaka.com/devices sayfasında "Cihaz ekle" de, çıkan 8 haneli kodu buraya yaz.',bulutKodYer:'8 haneli kod',bulutEsleBtn:'Eşle',bulutEsleNot:'Bağlantı şifreli (TLS). Açıkken yaklaşık 5 KB RAM kullanır; kapalıyken hiç.',bulutAcBtn:'Aç',bulutKapatBtn:'Kapat',bulutUnutBtn:'Anahtarı sil',bulutBagli:'bağlı',bulutBaglaniyor:'bağlanıyor',bulutYenidenBaslat:'yeniden başlatınca bağlanır',bulutReset:'Bulut yeniden başlatınca bağlanır. Kart şimdi yeniden başlasın mı?',bulutKod8:'kod 8 haneli olmalı',bulutEslendi:'kart hesabına bağlandı',bulutUnutSor:'Karttaki bulut anahtarı silinsin mi? Kartı cyd.nuvaka.com/devices sayfasından da kaldır.',bulutUnutuldu:'anahtar silindi',begeni:'beğeni',dosya:'dosya',geri:'Geri',projeBulundu:'proje',cihazdaVar:'cihazda var',farkliSurum:'cihazda farklı sürümü var',tumKartlar:'tüm kartlar',tumKat:'tüm kategoriler',kat_led:'LED',kat_sicaklik:'Sıcaklık',kat_isik:'Işık',kat_hareket:'Hareket',kat_ekran:'Ekran',kat_dokunmatik:'Dokunmatik',kat_buton:'Buton',kat_ag:'Ağ/HTTP',kat_ble:'BLE',kat_ses:'Ses',kat_motor:'Motor/röle',kat_depolama:'SD',kat_haberlesme:'I2C/SPI',kat_oyun:'Oyun',kat_arac:'Araç',kat_egitim:'Eğitim',magazaIndirCalistir:'İndir+çalıştır',cihazAyar:'Cihaz',cihazNot:'Kartın ekranındaki Ayarlar ile aynı ayarlar. Değişiklik hemen kaydedilir.',cihazEski:'bu firmware bu ayarı desteklemiyor, kartı güncelle',cihazReset:'Bu ayar yeniden başlatınca geçerli. Kart şimdi yeniden başlasın mı?',yenidenBasliyor:'kart yeniden başlıyor…',ci_parlaklik:'Parlaklık',ci_ekran_uyku:'Ekran uykusu',ci_tik_sesi:'Dokunma sesi',ci_cpu_freq:'İşlemci',ci_wifi_pm:'WiFi tasarruf',ci_solo_wifi:'Solo modda WiFi',ci_usb_kopru:'USB köprüsü',ci_log_satir:'Canlı log',ci_kalici_log:'Kalıcı log',ci_ble:'Bluetooth (BLE)',bleSor:'BLE açılınca yaklaşık 30–38 KB RAM ayrılır, Python RAM\'i azalır; kart yeniden başlar. Emin misin?',bleAz:'DİKKAT: şu an boş dahili RAM {k} KB; BLE açılamayabilir.',acik:'açık',kapali:'kapalı',oto:'otomatik (ışık sensörü)',satir:'satır',tara:'Tara',agBulundu:' ağ bulundu, listeden seç',magaza:'Mağaza',magazaAra:'ara: led, sıcaklık, ekran…',magazaNot:'cyd.nuvaka.com Atölyesi: paylaşılan projeleri ara, İndir deyince dosya karta yazılır.',magazaYok:'eşleşen proje yok',magazaOffline:'cyd.nuvaka.com erişilemiyor (internet var mı?)',magazaIndir:'İndir',magazaAc:'Sitede aç',magazaInd:'indirme',magazaIndi:' dosya karta indirildi',magazaVar:' zaten var. Üzerine yazılsın mı?',uygulamalar:'Uygulamalar:',bosta:'boşta',projeCalisiyor:' proje çalışıyor',baglantiYok:'bağlantı yok',
 tumunuDurdur:'Tümünü durdur',panel:'Panel',dokuman:'Doküman',ayarlar:'Ayarlar',reset:'Yeniden başlat',
 projeler:'Projeler',yeni:'+ yeni',yukle:'yükle',ara:'ara…  ( / )',dosyaYok:'dosya seçilmedi',
 kaydet:'Kaydet',calistir:'Çalıştır',durdur:'Durdur',kayitliLog:'Kayıtlı log',
@@ -411,7 +505,7 @@ soloTip:'Paneli kapatıp projeye tüm DRAM\'i bırakır — BLE / HTTPS için',a
 log:'Log',tumKaynaklar:'tüm kaynaklar',otoKaydir:'otomatik kaydır',tumunuSec:'Tümünü seç',
 tumunuSecTip:'logun tamamını seç (Ctrl+A)',kopyala:'Kopyala',temizle:'temizle',canli:'● canlı',
 sistem:'Sistem',pyRam:'Python RAM',pyRamTip:'Python nesneleri, değişkenler. Dahili RAM\'in içinden ayrılır.',
-dahiliFlash:'Dahili flash',dahiliRam:'Dahili RAM · BLE/TLS',
+dahiliFlash:'Dahili flash',dahiliRam:'Dahili RAM',
 dahiliRamTip:'Fiziksel havuz. BLE, HTTPS ve her proje thread\'i buradan yer. Python RAM de bunun içinde.',
 sdKart:'SD kart',islemci:'İşlemci',frekans:'Frekans',sicaklik:'Sıcaklık',calismaSuresi:'Çalışma süresi',
 sonAcilis:'Son açılış',ag:'Ağ',mod:'Mod',agAdi:'Ağ adı',sinyal:'Sinyal',yazilim:'Yazılım',depolama:'Depolama',
@@ -419,7 +513,7 @@ calisan:'Çalışan',erisimNoktasi:'erişim noktası',wifiIstemci:'WiFi istemci'
 bleOk:'BLE ve HTTPS için yeterli',bleSolo:'BLE ~33 KB, TLS ~45 KB ister — <b>Solo</b> ile çalıştır',
 takildi:' takıldı',zorlaResetle:'zorla resetle',
 ssid:'WiFi adı (SSID)',sifre:'Şifre',sifreNot:'(boş = değiştirme)',statikIp:'Statik IP',statikNot:'(boş bırakırsan DHCP)',
-maske:'Alt ağ maskesi',gecit:'Ağ geçidi',ekranAyari:'Ekran ayarı',kabukAyar:'Ekran kabuğu (açılış ekranı)',kabukNot:'Kartın dokunmatik ekranındaki masaüstü. Kapalıyken ekran projelere boş kalır, RAM'i hemen geri döner. Yeniden başlatma gerekmez.',kabukAc:'Açık',kabukKapat:'Kapalı',kabukKayit:'Uygulandı: ekran kabuğu hemen açıldı/kapandı',
+maske:'Alt ağ maskesi',gecit:'Ağ geçidi',ekranAyari:'Ekran ayarı',kabukAyar:'Ekran kabuğu (açılış ekranı)',kabukNot:'Kartın dokunmatik ekranındaki masaüstü. Kapalıyken ekran projelere boş kalır, RAM\'i hemen geri döner. Yeniden başlatma gerekmez.',kabukAc:'Açık',kabukKapat:'Kapalı',kabukKayit:'Uygulandı: ekran kabuğu hemen açıldı/kapandı',
 ekranNot:'Karta bakarak seç. Doğru ayarda <b>beyaz çerçeve dört kenara da değer</b> ve <b>kare kırmızı görünür</b>. Tıkladığın an ekrana uygulanır.',
 yon:'Yön',yon0:'0 yatay',yon1:'1 dikey',yon2:'2 yatay ters',yon3:'3 dikey ters',renkSirasi:'Renk sırası',
 bgr:'BGR (varsayılan)',rgb:'RGB (kare maviyse bunu seç)',testDeseni:'Test desenini tekrar çiz',ayariKaydet:'Bu ayarı kaydet',
@@ -449,7 +543,7 @@ suAn:'şu an: yön ',renk:', renk ',kaydedildiBuyuk:' — KAYDEDİLDİ',kaydedil
 wifiKaydedildi:'kaydedildi, kart yeniden başlatılıyor…',eslesenYok:'eşleşen yok',
 hicDosya:'Hiç dosya yok.<br>"+ yeni" ile oluştur ya da sürükleyip bırak.',kaydedilmemis:'Kaydedilmemiş değişiklikler var.',
 yeniAdVer:'Yeni ad:'},
-en:{bulutAyar:'Cloud — My devices (remote control)',bulutYok:'This board is not linked to an account. On cyd.nuvaka.com/devices choose "Add device" and type the 8-digit code here.',bulutKodYer:'8-digit code',bulutEsleBtn:'Link',bulutEsleNot:'The connection is encrypted (TLS). Uses about 5 KB of RAM when on, none when off.',bulutAcBtn:'On',bulutKapatBtn:'Off',bulutUnutBtn:'Delete key',bulutBagli:'connected',bulutBaglaniyor:'connecting',bulutYenidenBaslat:'connects after a restart',bulutReset:'The cloud connects after a restart. Restart the board now?',bulutKod8:'the code has 8 digits',bulutEslendi:'board linked to your account',bulutUnutSor:'Delete the cloud key on this board? Also remove the board on cyd.nuvaka.com/devices.',bulutUnutuldu:'key deleted',begeni:'likes',dosya:'files',geri:'Back',projeBulundu:'projects',cihazdaVar:'on this board',farkliSurum:'different version on this board',tumKartlar:'all boards',tumKat:'all categories',kat_led:'LED',kat_sicaklik:'Temperature',kat_isik:'Light',kat_hareket:'Motion',kat_ekran:'Display',kat_dokunmatik:'Touch',kat_buton:'Button',kat_ag:'Network/HTTP',kat_ble:'BLE',kat_ses:'Sound',kat_motor:'Motor/relay',kat_depolama:'SD',kat_haberlesme:'I2C/SPI',kat_oyun:'Game',kat_arac:'Tool',kat_egitim:'Education',magazaIndirCalistir:'Download+run',cihazAyar:'Device',cihazNot:'The same settings as Settings on the board\'s screen. Changes are saved at once.',cihazEski:'this firmware does not support this setting; update the board',cihazReset:'This setting takes effect after a restart. Restart the board now?',yenidenBasliyor:'board is restarting…',ci_parlaklik:'Brightness',ci_ekran_uyku:'Screen sleep',ci_tik_sesi:'Touch sound',ci_cpu_freq:'CPU',ci_wifi_pm:'WiFi power save',ci_solo_wifi:'WiFi in solo mode',ci_usb_kopru:'USB bridge',ci_log_satir:'Live log',ci_kalici_log:'Persistent log',ci_ble:'Bluetooth (BLE)',bleSor:'Turning BLE on reserves about 30–38 KB of RAM and Python RAM shrinks; the board restarts. Are you sure?',bleAz:'WARNING: free internal RAM is {k} KB now; BLE may fail to start.',acik:'on',kapali:'off',oto:'auto (light sensor)',satir:'lines',tara:'Scan',agBulundu:' networks found, pick one from the list',magaza:'Store',magazaAra:'search: led, temperature, display…',magazaNot:'The cyd.nuvaka.com Workshop: search shared projects; Download writes the file to the board.',magazaYok:'no matching project',magazaOffline:'cyd.nuvaka.com unreachable (is there internet?)',magazaIndir:'Download',magazaAc:'Open on site',magazaInd:'downloads',magazaIndi:' file(s) downloaded to the board',magazaVar:' already exists. Overwrite?',uygulamalar:'Apps:',bosta:'idle',projeCalisiyor:' running',baglantiYok:'no connection',
+en:{ramYol:'⚡ Free up RAM',bosToplam:'free / total',ry_baslik:'Ways to free up RAM',ry_simdi:'Free now:',dahiliKisa:'internal',ry_hemen:'at once',ry_reset:'after a restart',ry_kapat:'Turn off',ry_kabuk:'Screen shell',ry_kabukNot:'The desktop closes; the screen is left to projects. Turn it back on from the panel.',ry_bulut:'Cloud (remote control)',ry_bulutNot:'Management from the site stops; the encrypted link closes.',ry_log:'Live log 100 → 40 lines',ry_logNot:'The panel shows fewer past lines.',ry_usb:'USB bridge',ry_usbNot:'The panel/REPL bridge over USB is off.',ry_ble:'Bluetooth (BLE)',ry_bleNot:'BLE projects stop working; the RAM goes to projects.',ry_proje:'Running project',ry_projeNot:'The project is stopped.',ry_yok:'Nothing that can be turned off is on.',ry_solo:'To give one project all of the board\'s RAM: run it in Solo mode.',ry_tamam:'turned off, RAM is back',ry_devam:'Turn BLE on anyway and restart',ry_bleUyari:'BLE needs about 30 KB of internal RAM to start; {k} KB is free now, which may not be enough. Turn something below off to free RAM, or turn BLE on anyway and restart the board.',bulutAyar:'Cloud — My devices (remote control)',bulutYok:'This board is not linked to an account. On cyd.nuvaka.com/devices choose "Add device" and type the 8-digit code here.',bulutKodYer:'8-digit code',bulutEsleBtn:'Link',bulutEsleNot:'The connection is encrypted (TLS). Uses about 5 KB of RAM when on, none when off.',bulutAcBtn:'On',bulutKapatBtn:'Off',bulutUnutBtn:'Delete key',bulutBagli:'connected',bulutBaglaniyor:'connecting',bulutYenidenBaslat:'connects after a restart',bulutReset:'The cloud connects after a restart. Restart the board now?',bulutKod8:'the code has 8 digits',bulutEslendi:'board linked to your account',bulutUnutSor:'Delete the cloud key on this board? Also remove the board on cyd.nuvaka.com/devices.',bulutUnutuldu:'key deleted',begeni:'likes',dosya:'files',geri:'Back',projeBulundu:'projects',cihazdaVar:'on this board',farkliSurum:'different version on this board',tumKartlar:'all boards',tumKat:'all categories',kat_led:'LED',kat_sicaklik:'Temperature',kat_isik:'Light',kat_hareket:'Motion',kat_ekran:'Display',kat_dokunmatik:'Touch',kat_buton:'Button',kat_ag:'Network/HTTP',kat_ble:'BLE',kat_ses:'Sound',kat_motor:'Motor/relay',kat_depolama:'SD',kat_haberlesme:'I2C/SPI',kat_oyun:'Game',kat_arac:'Tool',kat_egitim:'Education',magazaIndirCalistir:'Download+run',cihazAyar:'Device',cihazNot:'The same settings as Settings on the board\'s screen. Changes are saved at once.',cihazEski:'this firmware does not support this setting; update the board',cihazReset:'This setting takes effect after a restart. Restart the board now?',yenidenBasliyor:'board is restarting…',ci_parlaklik:'Brightness',ci_ekran_uyku:'Screen sleep',ci_tik_sesi:'Touch sound',ci_cpu_freq:'CPU',ci_wifi_pm:'WiFi power save',ci_solo_wifi:'WiFi in solo mode',ci_usb_kopru:'USB bridge',ci_log_satir:'Live log',ci_kalici_log:'Persistent log',ci_ble:'Bluetooth (BLE)',bleSor:'Turning BLE on reserves about 30–38 KB of RAM and Python RAM shrinks; the board restarts. Are you sure?',bleAz:'WARNING: free internal RAM is {k} KB now; BLE may fail to start.',acik:'on',kapali:'off',oto:'auto (light sensor)',satir:'lines',tara:'Scan',agBulundu:' networks found, pick one from the list',magaza:'Store',magazaAra:'search: led, temperature, display…',magazaNot:'The cyd.nuvaka.com Workshop: search shared projects; Download writes the file to the board.',magazaYok:'no matching project',magazaOffline:'cyd.nuvaka.com unreachable (is there internet?)',magazaIndir:'Download',magazaAc:'Open on site',magazaInd:'downloads',magazaIndi:' file(s) downloaded to the board',magazaVar:' already exists. Overwrite?',uygulamalar:'Apps:',bosta:'idle',projeCalisiyor:' running',baglantiYok:'no connection',
 tumunuDurdur:'Stop all',panel:'Panel',dokuman:'Docs',ayarlar:'Settings',reset:'Restart',
 projeler:'Projects',yeni:'+ new',yukle:'upload',ara:'search…  ( / )',dosyaYok:'no file selected',
 kaydet:'Save',calistir:'Run',durdur:'Stop',kayitliLog:'Saved log',
@@ -467,7 +561,7 @@ soloTip:'Closes the panel and gives the project all DRAM — for BLE / HTTPS',ad
 log:'Log',tumKaynaklar:'all sources',otoKaydir:'auto-scroll',tumunuSec:'Select all',
 tumunuSecTip:'select the whole log (Ctrl+A)',kopyala:'Copy',temizle:'clear',canli:'● live',
 sistem:'System',pyRam:'Python RAM',pyRamTip:'Python objects and variables. Carved out of internal RAM.',
-dahiliFlash:'Internal flash',dahiliRam:'Internal RAM · BLE/TLS',
+dahiliFlash:'Internal flash',dahiliRam:'Internal RAM',
 dahiliRamTip:'The physical pool. BLE, HTTPS and every project thread come from here; Python RAM is inside it too.',
 sdKart:'SD card',islemci:'CPU',frekans:'Clock',sicaklik:'Temperature',calismaSuresi:'Uptime',
 sonAcilis:'Last reset',ag:'Network',mod:'Mode',agAdi:'SSID',sinyal:'Signal',yazilim:'Software',depolama:'Storage',
@@ -548,12 +642,12 @@ function status(){
     $('pRam').textContent='RAM '+fmt(y.ram_free);
     $('pUp').textContent=dur(y.uptime);
 
-    $('mRam').textContent=fmt(y.ram_free)+' bos / '+fmt(y.ram_total);
+    $('mRam').textContent=fmt(y.ram_free)+' / '+fmt(y.ram_total);
     bar($('bRam2'),y.ram_used,y.ram_total);
     if(y.flash){$('mFl').textContent=fmt(y.flash.used)+' / '+fmt(y.flash.total);
       bar($('bFl'),y.flash.used,y.flash.total)}
     if(y.idf){$('idfBox').style.display='';
-      $('mIdf').textContent=fmt(y.idf.free)+' bos / '+fmt(y.idf.total);
+      $('mIdf').textContent=fmt(y.idf.free)+' / '+fmt(y.idf.total);
       bar($('bIdf'),y.idf.used,y.idf.total);
       var kb=y.idf.free/1024;
       $('idfNote').innerHTML=(kb>=40)?'<span class="g">'+t('bleOk')+'</span>':t('bleSolo');
@@ -700,8 +794,8 @@ function paint(){
     var q=encodeURIComponent(f.name);
     h+='<div class="f'+(f.name===cur?' sel':'')+(run?' run':'')+'">'
       +'<span class="star'+(auto?' on':'')+'" title="'+t('acilistaCalisacak').replace(': ','')+'" onclick="toggleAuto(\''+q+'\',event)">&#9733;</span>'
-      +'<span class="n" onclick="open2(\''+q+'\')">'+esc(f.name)+'</span>'
-      +'<span class="s">'+fmt(f.size)+'</span><span class="acts">'
+      +'<span class="n" onclick="open2(\''+q+'\')" title="'+esc(f.name)+'">'+esc(f.name)+'<small>'+fmt(f.size)+'</small></span>'
+      +'<span class="acts">'
       +(f.py?modChip(f.name,q,run):'')
       +(f.py?('<button class="mini '+(run?'d':'g')+'" title="'+(run?t('durdur'):t('calistir'))+'"'
         +' onclick="'+(run?'stopJob':'runJob')+'(\''+q+'\')">'
@@ -1084,15 +1178,53 @@ function cihazGoster(c){
     sel.innerHTML=vs.map(function(v,i){return '<option value="'+i+'"'+(v===c[k]?' selected':'')+'>'+cihazEtiket(k,v)+'</option>'}).join('');
     sel.onchange=function(){
       var b={};b[k]=vs[+sel.value];
-      /* BLE acmak RAM ister: bos dahili RAM 30 KB'tan azsa uyar */
-      if(k==='ble'&&b[k]){var idf=(st.sys||{}).idf||{},bos=idf.free||0;
-        if(!confirm(t('bleSor')+(bos&&bos<44*1024?' '+t('bleAz').replace('{k}',Math.round(bos/1024)):''))){sel.value=String(vs.indexOf(c[k]));return}}
+      /* BLE acmak RAM ister: yeterliyse soru yok, acar ve yeniden baslatir.
+         Yetmiyorsa RAM artirma yollari penceresi uyariyla acilir; oradan
+         "yine de ac" denebilir. */
+      if(k==='ble'&&b[k]&&!bleYeter()){sel.value=String(vs.indexOf(c[k]));ramYollari({ble:true});return}
+      ayarYaz(k,b,vs);};
+    kutu.appendChild(sel)})}
+/* BLE acilisinda ~30 KB dahili RAM ister; Bluetooth kapaliyken geri alinan
+   ~14 KB yeniden baslatinca gider: su an en az 44 KB bos olmali. */
+function bleYeter(){var idf=(st.sys||{}).idf||{};return !idf.free||idf.free>=44*1024}
+function ayarYaz(k,b,vs,zorla){
       api('/api/settings',{method:'POST',body:JSON.stringify(b)}).then(function(r){
         if(!r.ok)return toast(r.error,'e');
         if(!(k in r))return toast(t('cihazEski'),'e');
         toast(t('ci_'+k)+': '+cihazEtiket(k,b[k]),'g');
-        if(r.reset&&confirm(t('cihazReset')))api('/api/reset',{method:'POST'}).then(function(){toast(t('yenidenBasliyor'),'w');setTimeout(function(){location.reload()},9000)})})};
-    kutu.appendChild(sel)})}
+        if(r.reset&&confirm(t('cihazReset')))yenidenBaslat()})}
+function yenidenBaslat(){api('/api/reset',{method:'POST'}).then(function(){toast(t('yenidenBasliyor'),'w');setTimeout(function(){location.reload()},9000)})}
+
+/* ------------------------------------------------ RAM artirma yollari
+   Su an acik olup kapatilabilecek her sey, tahmini kazanciyla. Olculenler:
+   kabuk ~4 KB, bulut ~4 KB Python + ~8 KB dahili (TLS), BLE ~38 KB. */
+function ramYollari(o){
+  o=o||{};
+  Promise.all([api('/api/wifi'),api('/api/bulut').catch(function(){return {}})]).then(function(x){
+    var w=x[0]||{},c=w.cihaz||{},bl=x[1]||{},y=st.sys||{},idf=y.idf||{},L=[];
+    var run=(st.jobs||[]).filter(function(j){return j.running});
+    if(caps.kabuk&&w.splash!==false)L.push(['kabuk','~4 KB Python',t('ry_hemen'),function(){return api('/api/settings',{method:'POST',body:JSON.stringify({splash:false})})}]);
+    if(bl.acik)L.push(['bulut','~4 KB Python + ~8 KB '+t('dahiliKisa'),t('ry_hemen'),function(){return api('/api/bulut?ac=0',{method:'POST'})}]);
+    if((c.log_satir||100)>40)L.push(['log','~6 KB Python',t('ry_hemen'),function(){return api('/api/settings',{method:'POST',body:JSON.stringify({log_satir:40})})}]);
+    if(c.usb_kopru)L.push(['usb','~6 KB '+t('dahiliKisa'),t('ry_reset'),function(){return api('/api/settings',{method:'POST',body:JSON.stringify({usb_kopru:false})})},1]);
+    if(c.ble&&!o.ble)L.push(['ble','~38 KB',t('ry_reset'),function(){return api('/api/settings',{method:'POST',body:JSON.stringify({ble:false})})},1]);
+    run.forEach(function(j){var th=j.mod==='thread';L.push(['proje',(th?'~10–15 KB '+t('dahiliKisa'):'~2 KB Python'),t('ry_hemen'),function(){return api('/api/stop?name='+encodeURIComponent(j.name),{method:'POST'})},0,j.name])});
+    var h='<div class="ry-ust">'+t('ry_simdi')+' <b>Python '+fmt(y.ram_free)+'</b> · <b>'+t('dahiliKisa')+' '+fmt(idf.free)+'</b></div>';
+    if(o.ble)h+='<div class="ry-uyari">'+t('ry_bleUyari').replace('{k}',Math.round((idf.free||0)/1024))+'</div>';
+    h+=L.length?L.map(function(r,i){return '<div class="ry-satir"><div><b>'+esc(t('ry_'+r[0])+(r[5]?': '+r[5]:''))+'</b><div class="ry-not">'+esc(t('ry_'+r[0]+'Not'))+'</div></div>'+
+      '<div class="ry-kaz">'+esc(r[1])+'<div class="ry-not">'+esc(r[2])+'</div></div><button class="mini" data-ry="'+i+'">'+t('ry_kapat')+'</button></div>'}).join('')
+      :'<div class="ry-not" style="padding:14px 0">'+t('ry_yok')+'</div>';
+    h+='<div class="ry-not" style="margin-top:10px">'+t('ry_solo')+'</div>';
+    $('ryBody').innerHTML=h;
+    $('ryDevam').style.display=o.ble?'':'none';
+    Array.prototype.forEach.call($('ryBody').querySelectorAll('[data-ry]'),function(b){b.onclick=function(){
+      var r=L[+b.getAttribute('data-ry')];b.disabled=true;
+      r[3]().then(function(x){
+        if(x&&x.ok===false){b.disabled=false;return toast(x.error,'e')}
+        if(r[4]&&confirm(t('cihazReset')))return yenidenBaslat();
+        toast(t('ry_tamam'),'g');setTimeout(function(){status();ramYollari(o)},1200)})}});
+    $('mRamYol').className='mask on'})}
+$('ryDevam').onclick=function(){$('mRamYol').className='mask';ayarYaz('ble',{ble:true},[false,true],1)};
 /* Bulut (Cihazlarim): cyd.nuvaka.com'daki koddan esleme, ac/kapat. */
 function bulutGoster(){
   api('/api/bulut').then(function(b){

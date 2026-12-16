@@ -1743,10 +1743,16 @@ class Kabuk:
                 return
             import esp32
             bos = sum(r[1] for r in esp32.idf_heap_info(esp32.HEAP_DATA))
-            uyari = '' if bos >= 44 * 1024 else \
-                ' DIKKAT: bos dahili RAM az (%d KB); BLE acilamayabilir.' % (bos // 1024)
-            self.sor('BLE acilsin mi?', 'BLE ~30-38 KB RAM ayirir, Python RAM '
-                     'azalir. Yeniden baslatma gerekir.' + uyari, 'ble_ac')
+            if bos >= 44 * 1024:
+                # RAM yeterli: uyari yok; yalniz yeniden baslatma zamani sorulur
+                a.save(ble=True)
+                self.sor('BLE acildi', 'Yeniden baslatinca etkin olur. Simdi '
+                         'yeniden baslatilsin mi?', 'reset')
+            else:
+                self.sor('RAM yetmeyebilir', 'BLE ~30 KB dahili RAM ister, su an '
+                         '%d KB bos. Yine de acilip kart yeniden baslasin mi? '
+                         '(RAM acmak icin: web paneli > RAM artir)'
+                         % (bos // 1024), 'ble_ac')
             return
         elif ne == 'solo_wifi':
             a.save(solo_wifi=not a.get('solo_wifi', True))
