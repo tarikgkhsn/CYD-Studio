@@ -173,6 +173,41 @@ def py_adlari():
     return out
 
 
+def ozetler(boyutlar):
+    """Boyutu verilenlerden biri olan dosyalarin icerik ozeti: [ad, boyut,
+    sha256'nin ilk 16 hex hanesi]. Atolye ayni ozeti verir; panel ve ekran
+    kabugu "cihazda var"i ada degil icerige bakarak koyar. Boyut on
+    suzgeci sayesinde yalniz aday dosyalar okunur."""
+    import hashlib
+    import binascii
+    b = base()
+    out = []
+    buf = bytearray(512)
+    try:
+        girdiler = list(os.ilistdir(b))
+    except OSError:
+        return out
+    for e in girdiler:
+        if e[1] == 0x4000:
+            continue
+        full = b + '/' + e[0]
+        n = e[3] if len(e) > 3 and e[3] >= 0 else os.stat(full)[6]
+        if n not in boyutlar:
+            continue
+        h = hashlib.sha256()
+        try:
+            with open(full, 'rb') as f:
+                while True:
+                    k = f.readinto(buf)
+                    if not k:
+                        break
+                    h.update(buf if k == len(buf) else buf[:k])
+        except OSError:
+            continue
+        out.append([e[0], n, binascii.hexlify(h.digest()).decode()[:16]])
+    return out
+
+
 def read(name):
     with open(path(name)) as f:
         return f.read()

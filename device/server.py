@@ -63,6 +63,54 @@ def _parse_qs(qs):
 autostart_list = settings.autostart_list
 
 
+# Ekran kabugunun Ayarlar ekranindaki cihaz ayarlari; panel de ayni
+# ayarlari /api/settings ile degistirir. ad -> (varsayilan, gecerli degerler)
+_CIHAZ = {
+    'parlaklik': (100, (25, 50, 75, 100, 'oto')),
+    'ekran_uyku': (120, (30, 60, 120, 300, 0)),
+    'tik_sesi': (True, (True, False)),
+    'cpu_freq': (240, (80, 160, 240)),
+    'wifi_pm': (False, (True, False)),
+    'solo_wifi': (True, (True, False)),
+    'usb_kopru': (True, (True, False)),
+    'log_satir': (100, (100, 40, 10)),
+    'kalici_log': (True, (True, False)),
+}
+
+
+def _cihaz_uygula(a, m):
+    """Yeni ayarlari hemen uygular; yeniden baslatma gerekiyorsa True."""
+    if 'parlaklik' in a and a['parlaklik'] != 'oto':
+        try:
+            import cyd
+            cyd.parlaklik(a['parlaklik'])
+        except Exception:
+            pass
+    if 'wifi_pm' in a:
+        try:
+            import network
+            w = network.WLAN(network.STA_IF)
+            w.config(pm=w.PM_POWERSAVE if a['wifi_pm'] else w.PM_NONE)
+        except Exception:
+            pass
+    if 'log_satir' in a or 'kalici_log' in a:
+        import jobs
+        if 'log_satir' in a:
+            jobs.MAX_LOG = a['log_satir']
+        if 'kalici_log' in a:
+            if not a['kalici_log']:
+                try:
+                    import logstore
+                    logstore.bosalt()
+                except Exception:
+                    pass
+            jobs.KALICI_LOG = a['kalici_log']
+    for k in a:
+        if k in _CIHAZ:
+            m.system('ayar (panel): %s = %s' % (k, a[k]))
+    return 'cpu_freq' in a or 'usb_kopru' in a
+
+
 def _veda_ekrani(mesaj):
     """Yeniden baslamadan once logo: kabuklu kartta (CYD) logo ve mesaj,
     kendi logosu olan kucuk ekranli kartta (OLED) yalniz logo. Ekran
@@ -448,6 +496,15 @@ class Server:
                                      'files': store.listing(),
                                      'modlar': settings.get('modlar', {}) or {}})
 
+        if path == '/api/ozet':
+            # ?boyut=1711,2345 -> bu boyuttaki proje dosyalarinin ozeti
+            try:
+                bs = set(int(x) for x in q.get('boyut', '').split(',') if x)
+            except ValueError:
+                return self._err(conn, 'boyut sayi listesi olmali')
+            return self._json(conn, {'ok': True,
+                                     'files': store.ozetler(bs)})
+
         if path == '/api/log':
             # Never serialise the whole ring buffer. A freshly opened tab
             # asks with since=0, and turning 400 buffered lines into one
@@ -661,8 +718,13 @@ class Server:
                 for k in ('rotation', 'splash', 'ap_ssid', 'ap_password'):
                     if k in data:
                         allowed[k] = data[k]
+                for k, v in data.items():
+                    if k in _CIHAZ and v in _CIHAZ[k][1] and \
+                            (type(v) is type(_CIHAZ[k][0]) or v == 'oto'):
+                        allowed[k] = v
                 settings.save(**allowed)
-                return self._ok(conn, **allowed)
+                return self._ok(conn, reset=_cihaz_uygula(allowed, m),
+                                **allowed)
             except Exception as e:
                 return self._err(conn, e)
 
@@ -678,6 +740,8 @@ class Server:
                 'rotation': cfg.get('rotation', 1),
                 'bgr': cfg.get('bgr', True),
                 'splash': cfg.get('splash', True),
+                'cihaz': dict((k, settings.get(k, v[0]))
+                              for k, v in _CIHAZ.items()),
                 'net': netmgr.status()})
 
         if path == '/api/wifi' and method == 'POST':

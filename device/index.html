@@ -139,6 +139,23 @@ input[type=checkbox]{width:auto;margin-right:6px;vertical-align:-2px}
 ::-webkit-scrollbar-track{background:transparent}
 @media(max-width:900px){#sys{display:none}}
 @media(max-width:640px){aside{width:160px}#log{height:150px}}
+.rozet{display:inline-block;font-size:10.5px;padding:1px 7px;border-radius:9px;border:1px solid currentColor}.rozet.g{color:#3fb950}.rozet.w{color:#d29922}
+.sk{border:1px solid var(--line);border-radius:10px;padding:11px 13px;margin-bottom:9px;background:var(--panel);cursor:pointer;transition:border-color .15s,background .15s}
+.sk:hover{border-color:#3d4c5e;background:var(--panel2)}
+.sk-ust{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sk-ad{font-size:13.5px}
+.sk-ozet{color:var(--dim);margin:5px 0 8px;line-height:1.45}
+.sk-alt{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.sk-say{font-size:11.5px;color:var(--tx);background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.sk-meta{color:var(--dim);font-size:11px}
+.cip{font-size:10.5px;color:#79c0ff;border:1px solid #1f3a5c;background:#0d1d30;border-radius:4px;padding:0 6px}.cip.k{color:#d2a8ff;border-color:#3b2a5c;background:#1b1230}
+.s-bos{padding:24px;color:var(--dim);text-align:center}.s-sayi{color:var(--dim);font-size:11px;margin:0 0 8px}
+.sd h3{margin:12px 0 4px;font-size:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sd-sayilar{display:flex;gap:10px;margin:12px 0}.sd-sayilar div{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center;background:var(--panel)}
+.sd-sayilar b{display:block;font-size:18px;color:var(--acc2)}.sd-sayilar span{font-size:11px;color:var(--dim)}
+.sd-cipler{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.sd-aciklama{white-space:pre-wrap;line-height:1.55;border-left:3px solid var(--acc);padding:4px 0 4px 12px;margin:6px 0 12px}
+.sd-dosyalar div{display:flex;gap:10px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--line)}
+.sd-dugmeler{display:flex;gap:8px;align-items:center;margin-top:14px}
 </style>
 </head>
 <body>
@@ -245,7 +262,7 @@ while not cyd.should_stop():
 
 <div class="mask" id="mCfg"><div class="modal">
   <h2 data-t="ayarlar"></h2>
-  <label data-t="ssid"></label><input id="cSsid" autocomplete="off">
+  <label data-t="ssid"></label><div style="display:flex;gap:6px"><input id="cSsid" autocomplete="off" list="agListe" style="flex:1"><button type="button" onclick="agTara(this)" data-t="tara"></button></div><datalist id="agListe"></datalist>
   <label><span data-t="sifre"></span> <span style="color:#8b949e" data-t="sifreNot"></span></label>
   <input id="cPass" type="password" autocomplete="off">
   <label><span data-t="statikIp"></span> <span style="color:#8b949e" data-t="statikNot"></span></label>
@@ -276,6 +293,11 @@ while not cyd.should_stop():
       <div><button class="p" style="width:100%" onclick="dispSave()" data-t="ayariKaydet"></button></div>
     </div>
     <div class="hint" id="dispNow">-</div>
+  </div>
+  <div id="cihazBox" style="border-top:1px solid var(--line);margin:16px 0 0;padding-top:12px;display:none">
+    <b style="font-size:12.5px" data-t="cihazAyar"></b>
+    <div class="hint" style="margin-top:6px" data-t="cihazNot"></div>
+    <div id="cihazSatir" style="display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;margin-top:8px;font-size:12.5px"></div>
   </div>
   <div id="kabukBox" style="border-top:1px solid var(--line);margin:16px 0 0;padding-top:12px;display:none">
     <b style="font-size:12.5px" data-t="kabukAyar"></b>
@@ -334,10 +356,12 @@ while not cyd.should_stop():
   <div id="docBody"></div>
 </div></div>
 
-<div class="mask" id="mStore"><div class="modal doc">
+<div class="mask" id="mMagaza"><div class="modal doc">
   <div class="docbar">
     <b data-t="magaza"></b>
     <input id="sQ" data-tp="magazaAra" autocomplete="off" style="flex:1;min-width:120px">
+    <select id="sKart" onchange="storeAra()"></select>
+    <select id="sKat" onchange="storeAra()"></select>
     <button onclick="closeStore()" data-t="kapat"></button>
   </div>
   <div class="dochint" id="sNot"></div>
@@ -356,7 +380,7 @@ function $(i){return document.getElementById(i)}
    karta tek bayt maliyeti yok. Karttan gelen log satirlari cevrilmez -
    onlar icerik. Sade panel (boards/nodemcu) ayni anahtarlari kullanir. */
 var DIL={
-tr:{magaza:'Mağaza',magazaAra:'ara: led, sıcaklık, ekran…',magazaNot:'cyd.nuvaka.com Atölyesi: paylaşılan projeleri ara, İndir deyince dosya karta yazılır.',magazaYok:'eşleşen proje yok',magazaOffline:'cyd.nuvaka.com erişilemiyor (internet var mı?)',magazaIndir:'İndir',magazaAc:'sayfası',magazaInd:'indirme',magazaIndi:' dosya karta indirildi',magazaVar:' zaten var. Üzerine yazılsın mı?',uygulamalar:'Uygulamalar:',bosta:'boşta',projeCalisiyor:' proje çalışıyor',baglantiYok:'bağlantı yok',
+tr:{begeni:'beğeni',dosya:'dosya',geri:'Geri',projeBulundu:'proje',cihazdaVar:'cihazda var',farkliSurum:'cihazda farklı sürümü var',tumKartlar:'tüm kartlar',tumKat:'tüm kategoriler',kat_led:'LED',kat_sicaklik:'Sıcaklık',kat_isik:'Işık',kat_hareket:'Hareket',kat_ekran:'Ekran',kat_dokunmatik:'Dokunmatik',kat_buton:'Buton',kat_ag:'Ağ/HTTP',kat_ble:'BLE',kat_ses:'Ses',kat_motor:'Motor/röle',kat_depolama:'SD',kat_haberlesme:'I2C/SPI',kat_oyun:'Oyun',kat_arac:'Araç',kat_egitim:'Eğitim',magazaIndirCalistir:'İndir+çalıştır',cihazAyar:'Cihaz',cihazNot:'Kartın ekranındaki Ayarlar ile aynı ayarlar. Değişiklik hemen kaydedilir.',cihazEski:'bu firmware bu ayarı desteklemiyor, kartı güncelle',cihazReset:'Bu ayar yeniden başlatınca geçerli. Kart şimdi yeniden başlasın mı?',yenidenBasliyor:'kart yeniden başlıyor…',ci_parlaklik:'Parlaklık',ci_ekran_uyku:'Ekran uykusu',ci_tik_sesi:'Dokunma sesi',ci_cpu_freq:'İşlemci',ci_wifi_pm:'WiFi tasarruf',ci_solo_wifi:'Solo modda WiFi',ci_usb_kopru:'USB köprüsü',ci_log_satir:'Canlı log',ci_kalici_log:'Kalıcı log',acik:'açık',kapali:'kapalı',oto:'otomatik (ışık sensörü)',satir:'satır',tara:'Tara',agBulundu:' ağ bulundu, listeden seç',magaza:'Mağaza',magazaAra:'ara: led, sıcaklık, ekran…',magazaNot:'cyd.nuvaka.com Atölyesi: paylaşılan projeleri ara, İndir deyince dosya karta yazılır.',magazaYok:'eşleşen proje yok',magazaOffline:'cyd.nuvaka.com erişilemiyor (internet var mı?)',magazaIndir:'İndir',magazaAc:'Sitede aç',magazaInd:'indirme',magazaIndi:' dosya karta indirildi',magazaVar:' zaten var. Üzerine yazılsın mı?',uygulamalar:'Uygulamalar:',bosta:'boşta',projeCalisiyor:' proje çalışıyor',baglantiYok:'bağlantı yok',
 tumunuDurdur:'Tümünü durdur',panel:'Panel',dokuman:'Doküman',ayarlar:'Ayarlar',reset:'Yeniden başlat',
 projeler:'Projeler',yeni:'+ yeni',yukle:'yükle',ara:'ara…  ( / )',dosyaYok:'dosya seçilmedi',
 kaydet:'Kaydet',calistir:'Çalıştır',durdur:'Durdur',kayitliLog:'Kayıtlı log',
@@ -412,7 +436,7 @@ suAn:'şu an: yön ',renk:', renk ',kaydedildiBuyuk:' — KAYDEDİLDİ',kaydedil
 wifiKaydedildi:'kaydedildi, kart yeniden başlatılıyor…',eslesenYok:'eşleşen yok',
 hicDosya:'Hiç dosya yok.<br>"+ yeni" ile oluştur ya da sürükleyip bırak.',kaydedilmemis:'Kaydedilmemiş değişiklikler var.',
 yeniAdVer:'Yeni ad:'},
-en:{magaza:'Store',magazaAra:'search: led, temperature, display…',magazaNot:'The cyd.nuvaka.com Workshop: search shared projects; Download writes the file to the board.',magazaYok:'no matching project',magazaOffline:'cyd.nuvaka.com unreachable (is there internet?)',magazaIndir:'Download',magazaAc:'page',magazaInd:'downloads',magazaIndi:' file(s) downloaded to the board',magazaVar:' already exists. Overwrite?',uygulamalar:'Apps:',bosta:'idle',projeCalisiyor:' running',baglantiYok:'no connection',
+en:{begeni:'likes',dosya:'files',geri:'Back',projeBulundu:'projects',cihazdaVar:'on this board',farkliSurum:'different version on this board',tumKartlar:'all boards',tumKat:'all categories',kat_led:'LED',kat_sicaklik:'Temperature',kat_isik:'Light',kat_hareket:'Motion',kat_ekran:'Display',kat_dokunmatik:'Touch',kat_buton:'Button',kat_ag:'Network/HTTP',kat_ble:'BLE',kat_ses:'Sound',kat_motor:'Motor/relay',kat_depolama:'SD',kat_haberlesme:'I2C/SPI',kat_oyun:'Game',kat_arac:'Tool',kat_egitim:'Education',magazaIndirCalistir:'Download+run',cihazAyar:'Device',cihazNot:'The same settings as Settings on the board\'s screen. Changes are saved at once.',cihazEski:'this firmware does not support this setting; update the board',cihazReset:'This setting takes effect after a restart. Restart the board now?',yenidenBasliyor:'board is restarting…',ci_parlaklik:'Brightness',ci_ekran_uyku:'Screen sleep',ci_tik_sesi:'Touch sound',ci_cpu_freq:'CPU',ci_wifi_pm:'WiFi power save',ci_solo_wifi:'WiFi in solo mode',ci_usb_kopru:'USB bridge',ci_log_satir:'Live log',ci_kalici_log:'Persistent log',acik:'on',kapali:'off',oto:'auto (light sensor)',satir:'lines',tara:'Scan',agBulundu:' networks found, pick one from the list',magaza:'Store',magazaAra:'search: led, temperature, display…',magazaNot:'The cyd.nuvaka.com Workshop: search shared projects; Download writes the file to the board.',magazaYok:'no matching project',magazaOffline:'cyd.nuvaka.com unreachable (is there internet?)',magazaIndir:'Download',magazaAc:'Open on site',magazaInd:'downloads',magazaIndi:' file(s) downloaded to the board',magazaVar:' already exists. Overwrite?',uygulamalar:'Apps:',bosta:'idle',projeCalisiyor:' running',baglantiYok:'no connection',
 tumunuDurdur:'Stop all',panel:'Panel',dokuman:'Docs',ayarlar:'Settings',reset:'Restart',
 projeler:'Projects',yeni:'+ new',yukle:'upload',ara:'search…  ( / )',dosyaYok:'no file selected',
 kaydet:'Save',calistir:'Run',durdur:'Stop',kayitliLog:'Saved log',
@@ -876,33 +900,110 @@ function renderDoc(){
    Istekleri TARAYICI yapar (CORS acik, anahtar yok): kartin internete
    cikmasi gerekmez, kartin RAM'i kullanilmaz. */
 var STORE='https://cyd.nuvaka.com/api/atolye',sTm=null,sSeq=0;
+/* Kabugun Atolye ekranindaki suzgecler: kart (varsayilan bu kart) ve kategori. */
+var S_KAT=['','led','sicaklik','isik','hareket','ekran','dokunmatik','buton','ag','ble','ses','motor','depolama','haberlesme','oyun','arac','egitim'];
+function sFiltre(){
+  if($('sKart').options.length)return;
+  $('sKart').innerHTML=[['',t('tumKartlar')],['cyd','CYD'],['nodemcu','ESP8266'],['oled','OLED']].map(function(k){return '<option value="'+k[0]+'"'+(k[0]===boardKey()?' selected':'')+'>'+k[1]+'</option>'}).join('');
+  $('sKat').innerHTML=S_KAT.map(function(k){return '<option value="'+k+'">'+(k?t('kat_'+k):t('tumKat'))+'</option>'}).join('')}
 function boardKey(){if(caps.platform==='esp8266')return 'nodemcu';if(caps.display!==false&&caps.touch===false)return 'oled';return 'cyd'}
 function esc2(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-$('bStore').onclick=function(){$('mStore').className='mask on';$('sNot').textContent=t('magazaNot');$('sQ').focus();storeAra()};
-function closeStore(){$('mStore').className='mask'}
+$('bStore').onclick=function(){$('mMagaza').className='mask on';sFiltre();$('sNot').textContent=t('magazaNot');$('sQ').focus();storeAra()};
+function closeStore(){$('mMagaza').className='mask'}
 $('sQ').oninput=function(){clearTimeout(sTm);sTm=setTimeout(storeAra,350)};
+var sSon=[],sDurumlar={};
+function sKartHtml(p){
+  var tarih=p.createdMs?new Date(p.createdMs).toLocaleDateString(dil==='en'?'en-GB':'tr-TR'):'';
+  return '<div class="sk" data-slug="'+esc2(p.slug)+'">'+
+    '<div class="sk-ust"><b class="sk-ad">'+esc2(p.title)+'</b><span class="sDurum" data-slug="'+esc2(p.slug)+'"></span></div>'+
+    '<div class="sk-ozet">'+esc2(p.summary)+'</div>'+
+    '<div class="sk-alt"><span class="sk-say" title="'+t('magazaInd')+'">⬇ '+(p.downloads||0)+'</span>'+
+      '<span class="sk-say" title="'+t('begeni')+'">♥ '+(p.likes||0)+'</span>'+
+      '<span class="sk-meta">'+esc2(p.author&&p.author.name||'anonim')+(tarih?' · '+tarih:'')+'</span>'+
+      (p.boards||[]).map(function(k){return '<span class="cip">'+esc2(k)+'</span>'}).join('')+
+      '<span class="sp"></span>'+
+      '<button class="mini" data-git="'+esc2(p.slug)+'">'+t('magazaAc')+' ↗</button>'+
+      '<button class="mini" data-slug="'+esc2(p.slug)+'" data-run="1">'+t('magazaIndirCalistir')+'</button>'+
+      '<button class="p mini" data-slug="'+esc2(p.slug)+'">'+t('magazaIndir')+'</button></div></div>'}
+function sBaglaDugmeler(b){
+  Array.prototype.forEach.call(b.querySelectorAll('button[data-slug]'),function(bt){bt.onclick=function(e){e.stopPropagation();storeIndir(bt.getAttribute('data-slug'),bt,bt.hasAttribute('data-run'))}});
+  Array.prototype.forEach.call(b.querySelectorAll('button[data-git]'),function(bt){bt.onclick=function(e){e.stopPropagation();window.open('https://cyd.nuvaka.com/atolye/?p='+encodeURIComponent(bt.getAttribute('data-git')),'_blank')}})}
 function storeAra(){
-  var q=$('sQ').value.trim(),my=++sSeq,b=$('sBody');b.innerHTML='<div style="padding:20px;color:var(--mut)">…</div>';
-  fetch(STORE+'/search?limit=20&board='+boardKey()+(q?'&q='+encodeURIComponent(q):''))
+  var q=$('sQ').value.trim(),my=++sSeq,b=$('sBody');b.innerHTML='<div class="s-bos">…</div>';
+  var kart=$('sKart').value,kat=$('sKat').value;
+  fetch(STORE+'/search?limit=20'+(kart?'&board='+kart:'')+(kat?'&cat='+kat:'')+(q?'&q='+encodeURIComponent(q):''))
    .then(function(r){return r.json()}).then(function(r){
-     if(my!==sSeq)return;var it=r.items||[];
-     if(!it.length){b.innerHTML='<div style="padding:20px;color:var(--mut)">'+t('magazaYok')+'</div>';return}
-     b.innerHTML=it.map(function(p){
-       return '<div style="border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:8px">'+
-         '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>'+esc2(p.title)+'</b><span style="color:var(--mut);font-size:11px">'+esc2((p.boards||[]).join(', '))+' · '+esc2(p.author&&p.author.name||'anonim')+' · '+p.downloads+' '+t('magazaInd')+'</span>'+
-         '<span class="sp"></span><a href="https://cyd.nuvaka.com/atolye/?p='+encodeURIComponent(p.slug)+'" target="_blank" style="font-size:11px">'+t('magazaAc')+'</a> '+
-         '<button class="p mini" data-slug="'+esc2(p.slug)+'">'+t('magazaIndir')+'</button></div>'+
-         '<div style="color:var(--mut);margin-top:4px">'+esc2(p.summary)+'</div></div>'}).join('');
-     Array.prototype.forEach.call(b.querySelectorAll('button[data-slug]'),function(bt){bt.onclick=function(){storeIndir(bt.getAttribute('data-slug'),bt)}})})
-   .catch(function(){if(my===sSeq)b.innerHTML='<div style="padding:20px;color:var(--mut)">'+t('magazaOffline')+'</div>'})}
-function storeIndir(slug,bt){
+     if(my!==sSeq)return;var it=r.items||[];sSon=it;
+     if(!it.length){b.innerHTML='<div class="s-bos">'+t('magazaYok')+'</div>';return}
+     b.innerHTML='<div class="s-sayi">'+(r.total||it.length)+' '+t('projeBulundu')+'</div>'+it.map(sKartHtml).join('');
+     sBaglaDugmeler(b);
+     Array.prototype.forEach.call(b.querySelectorAll('.sk'),function(k){k.onclick=function(){sDetay(k.getAttribute('data-slug'))}});
+     sCihazda(it,my)})
+   .catch(function(){if(my===sSeq)b.innerHTML='<div class="s-bos">'+t('magazaOffline')+'</div>'})}
+/* Proje ayrintisi: aciklamanin tamami, sayilar, dosyalar (her dosyanin
+   bu kartta olup olmadigi). Geri dugmesi listeye doner, liste yeniden cekilmez. */
+function sDetay(slug){
+  var b=$('sBody'),ust=b.scrollTop;b.innerHTML='<div class="s-bos">…</div>';
+  fetch(STORE+'/projects/'+encodeURIComponent(slug)).then(function(r){return r.json()}).then(function(p){
+    var ozet=(sSon.filter(function(x){return x.slug===slug})[0]||{}).fileList||[],sh={};
+    ozet.forEach(function(f){sh[f.name]=f.sha});
+    var dr=sDurumlar[slug]||{},tarih=p.createdMs?new Date(p.createdMs).toLocaleDateString(dil==='en'?'en-GB':'tr-TR'):'';
+    b.innerHTML='<div class="sd">'+
+      '<button class="mini" id="sGeri">← '+t('geri')+'</button>'+
+      '<h3>'+esc2(p.title)+' <span class="sDurum">'+(dr.html||'')+'</span></h3>'+
+      '<div class="sk-meta">'+esc2(p.author&&p.author.name||'anonim')+(tarih?' · '+tarih:'')+'</div>'+
+      '<div class="sd-sayilar"><div><b>'+(p.downloads||0)+'</b><span>'+t('magazaInd')+'</span></div><div><b>'+(p.likes||0)+'</b><span>'+t('begeni')+'</span></div><div><b>'+(p.files||[]).length+'</b><span>'+t('dosya')+'</span></div></div>'+
+      '<div class="sd-cipler">'+(p.boards||[]).map(function(k){return '<span class="cip">'+esc2(k)+'</span>'}).join('')+(p.cats||[]).map(function(k){return '<span class="cip k">'+esc2(t('kat_'+k)||k)+'</span>'}).join('')+'</div>'+
+      '<div class="sd-aciklama">'+esc2(p.description||'')+'</div>'+
+      '<div class="sd-dosyalar">'+(p.files||[]).map(function(f){
+        var y=dr.dosya&&dr.dosya[f.name];
+        return '<div><span>'+esc2(f.name)+'</span><span class="sk-meta">'+fmt(f.size)+'</span>'+(y?'<span class="rozet '+(y==='var'?'g':'w')+'">'+t(y==='var'?'cihazdaVar':'farkliSurum')+'</span>':'')+'</div>'}).join('')+'</div>'+
+      '<div class="sd-dugmeler"><button class="mini" data-git="'+esc2(p.slug)+'">'+t('magazaAc')+' ↗</button><span class="sp"></span>'+
+      '<button data-slug="'+esc2(p.slug)+'" data-run="1">'+t('magazaIndirCalistir')+'</button><button class="p" data-slug="'+esc2(p.slug)+'">'+t('magazaIndir')+'</button></div></div>';
+    sBaglaDugmeler(b);
+    $('sGeri').onclick=function(){sGeriDon(ust)}})
+   .catch(function(){b.innerHTML='<div class="s-bos">'+t('magazaOffline')+'</div>'})}
+function sGeriDon(ust){
+  var b=$('sBody');
+  b.innerHTML='<div class="s-sayi">'+sSon.length+' '+t('projeBulundu')+'</div>'+sSon.map(sKartHtml).join('');
+  sBaglaDugmeler(b);
+  Array.prototype.forEach.call(b.querySelectorAll('.sk'),function(k){k.onclick=function(){sDetay(k.getAttribute('data-slug'))}});
+  Object.keys(sDurumlar).forEach(function(sl){var e=b.querySelector('.sDurum[data-slug="'+sl+'"]');if(e)e.innerHTML=sDurumlar[sl].html});
+  b.scrollTop=ust||0}
+/* "Cihazda var": karttaki dosyalarin icerik ozeti (SHA-256) Atolye'dekiyle
+   karsilastirilir - ad degil icerik. Kart yalniz boyutu tutan dosyalari okur.
+   Ayni adda ama farkli icerikte dosya varsa "farkli surum". */
+function sCihazda(it,my){
+  sDurumlar={};var bs={};it.forEach(function(p){(p.fileList||[]).forEach(function(f){if(f.sha)bs[f.size]=1})});
+  var bl=Object.keys(bs);if(!bl.length)return;
+  api('/api/ozet?boyut='+bl.join(',')).then(function(r){
+    if(my!==sSeq||!r||!r.ok)return;
+    var sh={};r.files.forEach(function(f){sh[f[2]]=f[0]});
+    var adlar={};files.forEach(function(x){adlar[x.name||x]=1});
+    it.forEach(function(p){
+      var fl=p.fileList||[];if(!fl.length||!fl[0].sha)return;
+      var hepsi=fl.every(function(f){return sh[f.sha]}),
+          farkli=!hepsi&&fl.some(function(f){return adlar[f.name]&&!sh[f.sha]});
+      var dosya={};fl.forEach(function(f){dosya[f.name]=sh[f.sha]?'var':(adlar[f.name]?'farkli':'')});
+      var html='';
+      if(hepsi){var yer=fl.map(function(f){return sh[f.sha]}).filter(function(a,i){return a!==fl[i].name});
+        html='<span class="rozet g">'+t('cihazdaVar')+'</span>'+(yer.length?' <span class="sk-meta">('+esc2(yer.join(', '))+')</span>':'')}
+      else if(farkli)html='<span class="rozet w">'+t('farkliSurum')+'</span>';
+      sDurumlar[p.slug]={html:html,dosya:dosya};
+      var e=document.querySelector('#sBody .sDurum[data-slug="'+p.slug.replace(/"/g,'')+'"]');if(e)e.innerHTML=html})})
+   .catch(function(){})}
+function storeIndir(slug,bt,calistir){
   bt.disabled=true;
   fetch(STORE+'/projects/'+encodeURIComponent(slug)).then(function(r){return r.json()}).then(function(p){
     var fl=(p.files||[]).filter(function(f){return /\.(py|txt|md)$/i.test(f.name)}),i=0,n=0;
     var varOlan=fl.filter(function(f){return files.some(function(x){return (x.name||x)===f.name})});
     if(varOlan.length&&!confirm(varOlan.map(function(f){return f.name}).join(', ')+t('magazaVar')))return bt.disabled=false;
     (function next(){
-      if(i>=fl.length){bt.disabled=false;list();return toast(n+t('magazaIndi'),'g')}
+      if(i>=fl.length){bt.disabled=false;list();toast(n+t('magazaIndi'),'g');setTimeout(storeAra,800);
+        /* Indir+calistir: projenin ana dosyasi (main.py ya da ilk .py) */
+        var py=fl.filter(function(f){return /\.py$/i.test(f.name)}),ana=py.filter(function(f){return /^main\.py$/i.test(f.name)})[0]||py[0];
+        if(calistir&&ana&&n){closeStore();runJob(encodeURIComponent(ana.name))}
+        return}
       var f=fl[i++];
       fetch(STORE+'/projects/'+encodeURIComponent(slug)+'/files/'+f.id).then(function(r){return r.text()})
        .then(function(txt){return fetch('/api/save?name='+encodeURIComponent(f.name),{method:'POST',body:txt})})
@@ -946,7 +1047,43 @@ $('bCfg').onclick=function(){
     $('cGw').value=c.gateway||'';$('cDns').value=c.dns||'';
     dRot=(c.rotation==null?1:c.rotation);dBgr=c.bgr?1:0;showDisp();
     if(caps.sd!==false)depoGoster();
+    cihazGoster(c.cihaz);
     $('mCfg').className='mask on'})};
+/* Cihaz ayarlari: ekran kabugunun Ayarlar ekraniyla ayni ayarlar.
+   Eski firmware 'cihaz' gondermez; o zaman bolum gizli kalir. */
+var CIHAZ=[['parlaklik',[25,50,75,100,'oto'],1],['ekran_uyku',[30,60,120,300,0],1],['tik_sesi',[true,false],1],
+  ['cpu_freq',[80,160,240]],['wifi_pm',[true,false]],['solo_wifi',[true,false]],['usb_kopru',[true,false]],
+  ['log_satir',[100,40,10]],['kalici_log',[true,false]]];
+function cihazEtiket(k,v){
+  if(v===true)return t('acik');if(v===false||(k==='ekran_uyku'&&!v))return t('kapali');if(v==='oto')return t('oto');
+  if(k==='parlaklik')return v+' %';if(k==='ekran_uyku')return v<60?v+' sn':(v/60)+' dk';
+  if(k==='cpu_freq')return v+' MHz';if(k==='log_satir')return v+' '+t('satir');return String(v)}
+function cihazGoster(c){
+  gizle('cihazBox',!!c);if(!c)return;
+  var kutu=$('cihazSatir');kutu.innerHTML='';
+  CIHAZ.forEach(function(r){
+    var k=r[0],vs=r[1];if(r[2]&&!caps.kabuk)return;
+    if(k==='cpu_freq'&&caps.platform==='esp8266')vs=[80,160];
+    var e=document.createElement('span');e.textContent=t('ci_'+k);kutu.appendChild(e);
+    var sel=document.createElement('select');
+    sel.innerHTML=vs.map(function(v,i){return '<option value="'+i+'"'+(v===c[k]?' selected':'')+'>'+cihazEtiket(k,v)+'</option>'}).join('');
+    sel.onchange=function(){
+      var b={};b[k]=vs[+sel.value];
+      api('/api/settings',{method:'POST',body:JSON.stringify(b)}).then(function(r){
+        if(!r.ok)return toast(r.error,'e');
+        if(!(k in r))return toast(t('cihazEski'),'e');
+        toast(t('ci_'+k)+': '+cihazEtiket(k,b[k]),'g');
+        if(r.reset&&confirm(t('cihazReset')))api('/api/reset',{method:'POST'}).then(function(){toast(t('yenidenBasliyor'),'w');setTimeout(function(){location.reload()},9000)})})};
+    kutu.appendChild(sel)})}
+/* WiFi tara: SSID kutusuna yakindaki aglari oneri olarak koyar. */
+function agTara(bt){
+  bt.disabled=true;bt.textContent='…';
+  api('/api/scan').then(function(r){
+    bt.disabled=false;bt.textContent=t('tara');
+    var n=(r&&r.networks)||[];
+    $('agListe').innerHTML=n.map(function(a){var ad=a.ssid||a[0]||'';return '<option value="'+esc2(ad)+'">'}).join('');
+    toast(n.length+t('agBulundu'),'g');$('cSsid').focus()})
+  .catch(function(){bt.disabled=false;bt.textContent=t('tara');toast(t('baglantiYok'),'e')})}
 function showDisp(saved){
   $('dispNow').textContent=t('suAn')+dRot+t('renk')+(dBgr?'BGR':'RGB')
     +(saved?t('kaydedildiBuyuk'):t('kaydedilmedi'))}

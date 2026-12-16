@@ -1197,6 +1197,7 @@ class Kabuk:
             a['veri'] = atolye.ara(a['q'], a['kart'], a['sira'], a['sayfa'],
                                    kat=a['kat'])
             a['hata'] = None
+            a['durum'] = _cihazda((a['veri'] or {}).get('items') or [])
         except Exception as e:
             a['veri'] = None
             a['hata'] = str(e) or type(e).__name__
@@ -1253,8 +1254,12 @@ class Kabuk:
             yazar = (o.get('author') or {}).get('name') or ''
             alt = '%d dosya  %s' % (o.get('files', 0), ascii_yap(yazar))
             d.text(kisa(alt, (w - 70) // 8), 10, y + 19, SOLUK, SATIR)
-            sag = '%dx' % o.get('downloads', 0)
-            d.text(sag, w - len(sag) * 8 - 10, y + 12, NANE, SATIR)
+            dr = (a.get('durum') or {}).get(o.get('slug'))
+            if dr:                          # karttaki icerikle karsilastirildi
+                sag, renk = ('var', NANE) if dr == 'var' else ('farkli', KEHRIBAR)
+            else:
+                sag, renk = '%dx' % o.get('downloads', 0), SOLUK
+            d.text(sag, w - len(sag) * 8 - 10, y + 12, renk, SATIR)
             self._dugme(0, y, w, SATIR_H, 'at_ac', o.get('slug'))
             y += SATIR_H
         toplam = v.get('total', 0)
@@ -1280,8 +1285,13 @@ class Kabuk:
             d.text(sat, 10, y, YAZI, ZEMIN)
             y += 12
         yazar = (p.get('author') or {}).get('name') or 'anonim'
+        dr = (self.at.get('durum') or {}).get(p.get('slug'))
         d.text(kisa('%s  %dx indirildi' % (ascii_yap(yazar), p.get('downloads', 0)),
                     w // 8 - 2), 10, y + 2, SOLUK, ZEMIN)
+        if dr:
+            yazi = 'cihazda var' if dr == 'var' else 'cihazda farkli surum'
+            d.text(yazi, w - len(yazi) * 8 - 10, y + 2,
+                   NANE if dr == 'var' else KEHRIBAR, ZEMIN)
         y += 18
         for sat in sar(ascii_yap(p.get('description') or ''), w // 8 - 2, 4):
             d.text(sat, 10, y, SOLUK, ZEMIN)
@@ -1489,6 +1499,10 @@ class Kabuk:
                 self._at_hata('indirilemedi', ex)
                 return
         gc.collect()
+        try:                               # liste isareti: artik cihazda
+            self.at['durum'][p.get('slug')] = 'var'
+        except Exception:
+            pass
         self.mgr.system('Atolye: %s indirildi (%s)' % (', '.join(yazilan),
                                                       p.get('slug')))
         py = [x for x in yazilan if x.endswith('.py')]
@@ -1656,6 +1670,35 @@ class Kabuk:
 _ISIK_AYDINLIK = 80
 _ISIK_KARANLIK = 125
 _OTO_MIN = 15
+
+
+def _cihazda(ogeler):
+    """Atolye listesindeki projeler bu kartta var mi: icerik ozetiyle
+    (store.ozetler), ad degil. slug -> 'var' | 'farkli' (ayni ad, farkli
+    icerik). Yalniz boyutu tutan dosyalar okunur."""
+    import store
+    boyut = set()
+    for o in ogeler:
+        for f in o.get('fileList') or ():
+            if f.get('sha'):
+                boyut.add(f.get('size'))
+    if not boyut:
+        return {}
+    try:
+        ozet = set(x[2] for x in store.ozetler(boyut))
+        adlar = set(store.py_adlari())
+    except Exception:
+        return {}
+    out = {}
+    for o in ogeler:
+        fl = o.get('fileList') or ()
+        if not fl or not fl[0].get('sha'):
+            continue
+        if all(f.get('sha') in ozet for f in fl):
+            out[o.get('slug')] = 'var'
+        elif any(f.get('name') in adlar for f in fl):
+            out[o.get('slug')] = 'farkli'
+    return out
 
 
 def oto_parlaklik(v):
