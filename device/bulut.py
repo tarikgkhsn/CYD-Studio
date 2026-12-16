@@ -169,7 +169,6 @@ class Bulut:
         self._mq = bytearray()        # WebSocket'ten cikan MQTT baytlari
         # ilk deneme acilistan 3 sn sonra: panel once ayaga kalksin
         self._sonraki = time.ticks_add(time.ticks_ms(), 3000)
-        self._poll = None
         self.bitti = False
         self._bekle = 5000
         self._son_gelen = 0
@@ -200,25 +199,50 @@ class Bulut:
             bas = bytes((0x82, 0x80 | n, 0, 0, 0, 0))
         else:
             bas = bytes((0x82, 0x80 | 126, n >> 8, n & 0xFF, 0, 0, 0, 0))
-        self.s.write(bas)
-        self.s.write(veri)
+        self._gonder(bas)
+        self._gonder(veri)
         self._son_giden = time.ticks_ms()
+
+    # Soket BLOKE ETMEYEN modda: MicroPython'da read(n) bloke modda n baytin
+    # TAMAMINI bekler (6 baytlik CONNACK icin 64 isteyince zaman asimi).
+    # Bloke etmeyen read() o an ne varsa verir, yoksa None. Yazma da yarim
+    # kalabilir; kalan kisim sure dolana kadar yeniden denenir.
+    def _gonder(self, b):
+        mv = memoryview(b)
+        t0 = time.ticks_ms()
+        while len(mv):
+            n = self.s.write(mv)
+            if n:
+                mv = mv[n:]
+                continue
+            if time.ticks_diff(time.ticks_ms(), t0) > 10000:
+                raise OSError('yazma zaman asimi')
+            time.sleep_ms(5)
+
+    def _bekle_oku(self, n, sure=10000):
+        t0 = time.ticks_ms()
+        while True:
+            p = self.s.read(n)
+            if p:
+                return p
+            if p == b'':
+                raise OSError('baglanti kapandi')
+            if time.ticks_diff(time.ticks_ms(), t0) > sure:
+                raise OSError('cevap zaman asimi')
+            time.sleep_ms(10)
 
     def _el_sikis(self):
         import os
         import binascii
         anahtar = binascii.b2a_base64(os.urandom(16)).strip().decode()
-        self.s.write(('GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\n'
+        self._gonder(('GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\n'
                       'Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
                       'Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: '
                       'mqtt\r\nUser-Agent: cyd-studio\r\n\r\n'
                       % (self.yol, self.sunucu, anahtar)).encode())
         bas = b''
         while b'\r\n\r\n' not in bas:
-            p = self.s.read(128)
-            if not p:
-                raise OSError('ws: cevap yok')
-            bas += p
+            bas += self._bekle_oku(128)
             if len(bas) > 2048:
                 raise OSError('ws: baslik cok uzun')
         bas, _, artik = bas.partition(b'\r\n\r\n')
@@ -249,7 +273,7 @@ class Bulut:
             elif op == 8:
                 raise OSError('ws: sunucu kapatti')
             elif op == 9:               # ping -> pong
-                self.s.write(bytes((0x8A, 0x80 | n, 0, 0, 0, 0)) + a[i:i + n])
+                self._gonder(bytes((0x8A, 0x80 | n, 0, 0, 0, 0)) + a[i:i + n])
             a[:] = a[i + n:]
 
     # --------------------------------------------------------- MQTT
@@ -272,6 +296,7 @@ class Bulut:
         self._yaz('baglaniyor: %s' % self.sunucu)
         if self.tls:
             self.s = _baglan_tls(self.sunucu)
+            self.s.setblocking(False)
         else:
             s = socket.socket()
             s.settimeout(10)
@@ -280,6 +305,7 @@ class Bulut:
             except Exception:
                 s.close()
                 raise
+            s.setblocking(False)
             self.s = s
         try:
             self._el_sikis()
@@ -292,10 +318,7 @@ class Bulut:
             # CONNACK bekle (bloke, en cok 10 sn)
             t0 = time.ticks_ms()
             while len(self._mq) < 4:
-                p = self.s.read(64)
-                if not p:
-                    raise OSError('connack yok')
-                self._al.extend(p)
+                self._al.extend(self._bekle_oku(64))
                 self._ws_cozu()
                 if time.ticks_diff(time.ticks_ms(), t0) > 10000:
                     raise OSError('connack zaman asimi')
@@ -303,11 +326,6 @@ class Bulut:
                 raise OSError('broker reddetti (kod %d)' % self._mq[3])
             self._mq[:] = self._mq[4:]
             self._paket(0x82, b'\x00\x01' + _metin(self.kok + 'i') + b'\x00')
-            # Soket bloke kalir (yazma yarim kalmasin); okuma oncesi poll(0)
-            # ile "veri var mi" bakilir, yoksa beklemeden donulur.
-            import select
-            self._poll = select.poll()
-            self._poll.register(self.s, select.POLLIN)
         except Exception:
             self._kapat()
             raise
@@ -323,7 +341,6 @@ class Bulut:
         except Exception:
             pass
         self.s = None
-        self._poll = None
         self._al = bytearray()
         self._mq = bytearray()
         gc.collect()
@@ -472,8 +489,6 @@ class Bulut:
             return
         try:
             for _ in range(4):
-                if not self._poll.poll(0):
-                    break
                 p = self.s.read(256)
                 if p is None:
                     break

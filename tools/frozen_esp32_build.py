@@ -22,7 +22,7 @@ What this build changes vs stock ESP32_GENERIC (a new board "CYD_STUDIO"):
      for thread stacks / sockets. (mpconfigport.h gets a 2-line #ifndef
      guard around MICROPY_GC_SPLIT_HEAP_AUTO so the board can turn it off.)
   3. Our core modules frozen (bytecode executed from flash):
-       device/  runtime jobs sysinfo logstore settings netmgr store server
+       device/  runtime jobs sysinfo logstore settings netmgr store server bulut kokler
        boards/cyd/  cyd ili9341 xpt2046 sdcard
      boot.py / main.py / index.html / docs.md stay on the filesystem so the
      recovery path (rename main.py) and the streamed HTML are unchanged.
@@ -53,7 +53,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 CEKIRDEK = ['runtime', 'jobs', 'sysinfo', 'logstore', 'settings', 'netmgr',
-            'store', 'server']
+            'store', 'server', 'bulut', 'kokler']
 # --board oled: the same frozen core and RAM diet for the ESP32 OLED board.
 # The C display driver (cmod/_ekran) is ILI9341-only, so only the CYD gets it.
 BOARD = sys.argv[sys.argv.index('--board') + 1] if '--board' in sys.argv else 'cyd'
