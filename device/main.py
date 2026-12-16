@@ -226,6 +226,33 @@ def _ag_bekcisi(srv):
     srv.bosta = bosta
 
 
+def _bulut_baslat(srv, mgr, mode):
+    """Cihazlarim / uzaktan kontrol. Ayar kapaliysa ya da kart eslenmemisse
+    bulut modulu HIC import edilmez (RAM sifir). Acikken bos tur kancasinda
+    yoklanir; kendi is parcacigi yok."""
+    if mode != 'sta' or not hasattr(srv, 'bosta'):
+        return
+    try:
+        import settings
+        if not (settings.get('bulut', False) and settings.get('bulut_id', '')):
+            return
+        import bulut
+        if bulut.baslat(mgr) is None:
+            return
+    except Exception as e:
+        mgr.push('bulut', '!!! baslatilamadi: %s' % e)
+        return
+    asil = srv.bosta
+
+    def bosta():
+        b = bulut._tek
+        if b is not None:
+            b.tik()
+        if asil is not None:
+            asil()
+    srv.bosta = bosta
+
+
 def _saglam_say(srv):
     """Sunucu 20 sn bostayken calisabildiyse acilis saglam: sayaci sifirla.
     Bos tur kancasina (kabuk varsa onunla birlikte) bir kerelik takilir."""
@@ -495,6 +522,7 @@ def _boot():
     _kabuk_baslat(srv, mgr, guvenli)
     _bilgi_tazele(srv, mgr, settings, ip, mode)
     _ag_bekcisi(srv)
+    _bulut_baslat(srv, mgr, mode)
     _saglam_say(srv)
     # Thread'siz kartta projeler sunucuyla ayni is parcaciginda kosar;
     # cyd.sleep() bu pompayla sunucuya tur verir. Thread'li kartta gereksiz.

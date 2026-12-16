@@ -1,0 +1,526 @@
+# bulut.py - Cihazlarim / uzaktan kontrol (cyd.nuvaka.com).
+#
+# Kart, wss://cyd.nuvaka.com/mqtt adresine (443, Cloudflare arkasi) TEK bir
+# TLS baglantisi acar ve bunun icinden MQTT konusur. Sunucuda yeni port yok,
+# sunucunun IP'si gorunmez; sertifika kokleri kokler.py'de (dogrulamali).
+#
+# RAM (sahibin karari: ayar acikken EN AZ RAM):
+#   * Ayar kapaliyken bu modul hic import edilmez.
+#   * Kendi is parcacigi yok: panelin bos tur kancasinda (srv.bosta) yoklanir.
+#   * Tek TLS baglantisi (~5 KB dahili DRAM, olculdu), kucuk tamponlar.
+#   * WebSocket ve MQTT burada elle yazildi (umqtt soketi kendisi acar,
+#     araya WebSocket koyamazdik); kod gomulu, flash'ta durur.
+#
+# Konular (sunucu ACL'i yalniz bunlara izin verir):
+#   cyd/d/<id>/i          komutlar (kart dinler)
+#   cyd/d/<id>/o/durum    durum, kalici (retain); koparsa vasiyet: cevrimici=false
+#   cyd/d/<id>/o/yanit    komut cevabi ({"n": istek no, ...})
+#   cyd/d/<id>/o/log      canli log (yalniz sitede biri izlerken)
+#
+# Esleme: sitede "Cihaz ekle" 8 haneli kod verir; kod karta girilir
+# (panel > Ayarlar > Bulut, ekran kabugu, ya da seri: import bulut;
+# bulut.esle('12345678')). Kart kimligini ve anahtarini alip config'e yazar.
+import json
+import time
+import gc
+import socket
+
+SUNUCU = 'cyd.nuvaka.com'
+SURUM = 1
+
+
+def _ayar():
+    import settings
+    return settings
+
+
+def _baglan_tls(sunucu, zaman_asimi=10):
+    import tls
+    from kokler import KOKLER
+    ai = socket.getaddrinfo(sunucu, 443)[0][-1]
+    s = socket.socket()
+    s.settimeout(zaman_asimi)
+    try:
+        s.connect(ai)
+        ctx = tls.SSLContext(tls.PROTOCOL_TLS_CLIENT)
+        ctx.verify_mode = tls.CERT_REQUIRED
+        ctx.load_verify_locations(KOKLER.encode())
+        return ctx.wrap_socket(s, server_hostname=sunucu)
+    except Exception:
+        s.close()
+        raise
+
+
+def _yerel(h):
+    p = h.split('.')
+    return len(p) == 4 and (p[0] in ('10', '127') or h.startswith('192.168.') or
+                            (p[0] == '172' and 16 <= int(p[1]) <= 31))
+
+
+def _kart():
+    try:
+        import runtime
+        o = runtime.ozellikler()
+        if o.get('platform') == 'esp8266':
+            return 'nodemcu'
+        if o.get('display') is not False and o.get('touch') is False:
+            return 'oled'
+    except Exception:
+        pass
+    return 'cyd'
+
+
+# ---------------------------------------------------------------- esleme
+def esle(kod, ad=None):
+    """Sitedeki 8 haneli kodla karti hesaba bagla. Basarida True; anahtar
+    config.json'a yazilir ve bulut acilir (yeniden baslatinca baglanir)."""
+    kod = ''.join(c for c in str(kod) if c.isdigit())
+    if len(kod) != 8:
+        raise ValueError('kod 8 haneli olmali')
+    S = _ayar()
+    sunucu = S.get('bulut_sunucu', SUNUCU) or SUNUCU
+    govde = json.dumps({'kod': kod, 'kart': _kart(),
+                        'ad': ad or S.get('hostname', '') or ''}).encode()
+    ss = _baglan_tls(sunucu, 15)
+    try:
+        ss.write(('POST /api/cihaz/esle HTTP/1.0\r\nHost: %s\r\nUser-Agent: '
+                  'cyd-studio\r\nContent-Type: application/json\r\n'
+                  'Content-Length: %d\r\n\r\n' % (sunucu, len(govde))).encode())
+        ss.write(govde)
+        veri = b''
+        while len(veri) < 4096:
+            p = ss.read(512)
+            if not p:
+                break
+            veri += p
+    finally:
+        ss.close()
+    bas, _, govde = veri.partition(b'\r\n\r\n')
+    try:
+        durum = int(bas.split(b' ', 2)[1])
+    except Exception:
+        durum = 0
+    if durum != 200:
+        try:
+            hata = json.loads(govde).get('error')
+        except Exception:
+            hata = durum
+        raise OSError('esleme reddedildi: %s' % hata)
+    r = json.loads(govde)
+    S.save(bulut=True, bulut_id=r['id'], bulut_anahtar=r['anahtar'],
+           bulut_ws=r.get('ws', ''))
+    return True
+
+
+def unut():
+    """Karti hesaptan ayir: anahtar silinir, bulut kapanir."""
+    _ayar().save(bulut=False, bulut_id='', bulut_anahtar='', bulut_ws='')
+
+
+def durumu():
+    S = _ayar()
+    return {'acik': bool(S.get('bulut', False)),
+            'eslenmis': bool(S.get('bulut_id', '')),
+            'id': S.get('bulut_id', ''),
+            'bagli': bool(_tek and _tek.bagli()),
+            'not': _tek.not_ if _tek else ''}
+
+
+_tek = None
+
+
+# ---------------------------------------------------------------- baglanti
+def _uzunluk(n):
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        out.append(b | 0x80 if n else b)
+        if not n:
+            return out
+
+
+def _metin(s):
+    if isinstance(s, str):
+        s = s.encode()
+    return bytes((len(s) >> 8, len(s) & 0xFF)) + s
+
+
+class Bulut:
+    CANLI = 50          # sn: MQTT keepalive (Cloudflare 100 sn bos baglantiyi keser)
+
+    def __init__(self, mgr):
+        S = _ayar()
+        self.mgr = mgr
+        self.id = S.get('bulut_id', '')
+        self.anahtar = S.get('bulut_anahtar', '')
+        ws = S.get('bulut_ws', '') or 'wss://%s/mqtt' % SUNUCU
+        sema, _, ws = ws.partition('://')
+        adres, _, yol = ws.partition('/')
+        self.sunucu, _, port = adres.partition(':')
+        self.yol = '/' + yol
+        # Sifresiz ws:// YALNIZ yerel agdaki bir test sunucusuna (gelistirme);
+        # internete giden baglanti her zaman wss:// (TLS, dogrulamali).
+        self.tls = not (sema == 'ws' and _yerel(self.sunucu))
+        self.port = int(port) if port else (443 if self.tls else 80)
+        self.kok = 'cyd/d/%s/' % self.id
+        self.s = None
+        self._al = bytearray()        # gelen WebSocket baytlari
+        self._mq = bytearray()        # WebSocket'ten cikan MQTT baytlari
+        # ilk deneme acilistan 3 sn sonra: panel once ayaga kalksin
+        self._sonraki = time.ticks_add(time.ticks_ms(), 3000)
+        self._poll = None
+        self.bitti = False
+        self._bekle = 5000
+        self._son_gelen = 0
+        self._son_giden = 0
+        self._son_durum = ''
+        self._durum_zaman = 0
+        self._log_bitis = 0
+        self._log_seq = 0
+        self._log_zaman = 0
+        self.not_ = ''
+
+    def bagli(self):
+        return self.s is not None
+
+    def _yaz(self, msg):
+        self.not_ = msg
+        try:
+            self.mgr.push('bulut', msg)
+        except Exception:
+            pass
+
+    # ----------------------------------------------------- WebSocket
+    def _ws_gonder(self, veri):
+        # Istemci cerceveleri maskeli olmali (RFC 6455); maske anahtari 0:
+        # yuk kopyalanip XOR'lanmaz (RAM ve sure). Gizlilik TLS'ten gelir.
+        n = len(veri)
+        if n < 126:
+            bas = bytes((0x82, 0x80 | n, 0, 0, 0, 0))
+        else:
+            bas = bytes((0x82, 0x80 | 126, n >> 8, n & 0xFF, 0, 0, 0, 0))
+        self.s.write(bas)
+        self.s.write(veri)
+        self._son_giden = time.ticks_ms()
+
+    def _el_sikis(self):
+        import os
+        import binascii
+        anahtar = binascii.b2a_base64(os.urandom(16)).strip().decode()
+        self.s.write(('GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\n'
+                      'Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
+                      'Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: '
+                      'mqtt\r\nUser-Agent: cyd-studio\r\n\r\n'
+                      % (self.yol, self.sunucu, anahtar)).encode())
+        bas = b''
+        while b'\r\n\r\n' not in bas:
+            p = self.s.read(128)
+            if not p:
+                raise OSError('ws: cevap yok')
+            bas += p
+            if len(bas) > 2048:
+                raise OSError('ws: baslik cok uzun')
+        bas, _, artik = bas.partition(b'\r\n\r\n')
+        if b' 101 ' not in bas.split(b'\r\n', 1)[0]:
+            raise OSError('ws: %s' % bas.split(b'\r\n', 1)[0].decode())
+        self._al[:] = artik
+
+    def _ws_cozu(self):
+        """Gelen tampondaki tam cerceveleri MQTT tamponuna aktarir."""
+        a = self._al
+        while len(a) >= 2:
+            op = a[0] & 0x0F
+            n = a[1] & 0x7F
+            i = 2
+            if n == 126:
+                if len(a) < 4:
+                    return
+                n = (a[2] << 8) | a[3]
+                i = 4
+            elif n == 127:
+                raise OSError('ws: cerceve cok buyuk')
+            if a[1] & 0x80:             # sunucu maskelememeli
+                raise OSError('ws: maskeli cerceve')
+            if len(a) < i + n:
+                return
+            if op in (0, 1, 2):
+                self._mq.extend(a[i:i + n])
+            elif op == 8:
+                raise OSError('ws: sunucu kapatti')
+            elif op == 9:               # ping -> pong
+                self.s.write(bytes((0x8A, 0x80 | n, 0, 0, 0, 0)) + a[i:i + n])
+            a[:] = a[i + n:]
+
+    # --------------------------------------------------------- MQTT
+    def _paket(self, tur, govde):
+        self._ws_gonder(bytes((tur,)) + _uzunluk(len(govde)) + govde)
+
+    def yayinla(self, alt, veri, kalici=False):
+        if self.s is None:
+            return False
+        if not isinstance(veri, (bytes, bytearray)):
+            veri = json.dumps(veri).encode()
+        try:
+            self._paket(0x30 | (1 if kalici else 0), _metin(self.kok + 'o/' + alt) + veri)
+            return True
+        except Exception as e:
+            self._kop(e)
+            return False
+
+    def _baglan(self):
+        self._yaz('baglaniyor: %s' % self.sunucu)
+        if self.tls:
+            self.s = _baglan_tls(self.sunucu)
+        else:
+            s = socket.socket()
+            s.settimeout(10)
+            try:
+                s.connect(socket.getaddrinfo(self.sunucu, self.port)[0][-1])
+            except Exception:
+                s.close()
+                raise
+            self.s = s
+        try:
+            self._el_sikis()
+            vasiyet = json.dumps({'cevrimici': False})
+            bayrak = 0x80 | 0x40 | 0x20 | 0x04 | 0x02   # kullanici, sifre, vasiyet kalici, vasiyet, temiz oturum
+            govde = (b'\x00\x04MQTT\x04' + bytes((bayrak, 0, self.CANLI)) +
+                     _metin(self.id) + _metin(self.kok + 'o/durum') +
+                     _metin(vasiyet) + _metin(self.id) + _metin(self.anahtar))
+            self._paket(0x10, govde)
+            # CONNACK bekle (bloke, en cok 10 sn)
+            t0 = time.ticks_ms()
+            while len(self._mq) < 4:
+                p = self.s.read(64)
+                if not p:
+                    raise OSError('connack yok')
+                self._al.extend(p)
+                self._ws_cozu()
+                if time.ticks_diff(time.ticks_ms(), t0) > 10000:
+                    raise OSError('connack zaman asimi')
+            if self._mq[0] != 0x20 or self._mq[3] != 0:
+                raise OSError('broker reddetti (kod %d)' % self._mq[3])
+            self._mq[:] = self._mq[4:]
+            self._paket(0x82, b'\x00\x01' + _metin(self.kok + 'i') + b'\x00')
+            # Soket bloke kalir (yazma yarim kalmasin); okuma oncesi poll(0)
+            # ile "veri var mi" bakilir, yoksa beklemeden donulur.
+            import select
+            self._poll = select.poll()
+            self._poll.register(self.s, select.POLLIN)
+        except Exception:
+            self._kapat()
+            raise
+        self._son_gelen = time.ticks_ms()
+        self._bekle = 5000
+        self._son_durum = ''
+        self._yaz('bagli')
+        self._durum_yolla(True)
+
+    def _kapat(self):
+        try:
+            self.s.close()
+        except Exception:
+            pass
+        self.s = None
+        self._poll = None
+        self._al = bytearray()
+        self._mq = bytearray()
+        gc.collect()
+
+    def _kop(self, e):
+        self._kapat()
+        self._sonraki = time.ticks_add(time.ticks_ms(), self._bekle)
+        self._yaz('koptu (%s), %d sn sonra yeniden' % (e, self._bekle // 1000))
+        self._bekle = min(self._bekle * 2, 300000)
+
+    def _mqtt_cozu(self):
+        m = self._mq
+        while len(m) >= 2:
+            n = 0
+            k = 0
+            i = 1
+            while True:
+                if i >= len(m):
+                    return
+                b = m[i]
+                n |= (b & 0x7F) << k
+                k += 7
+                i += 1
+                if not b & 0x80:
+                    break
+            if len(m) < i + n:
+                return
+            tur = m[0] & 0xF0
+            if tur == 0x30:
+                tl = (m[i] << 8) | m[i + 1]
+                bas = i + 2 + tl + (2 if m[0] & 0x06 else 0)
+                yuk = bytes(m[bas:i + n])
+                m[:] = m[i + n:]
+                self._komut(yuk)
+                continue
+            m[:] = m[i + n:]            # SUBACK, PINGRESP vb.
+
+    # ------------------------------------------------------- komutlar
+    def _komut(self, yuk):
+        try:
+            k = json.loads(yuk)
+        except Exception:
+            return
+        op = k.get('op')
+        c = {'n': k.get('n', ''), 'ok': True}
+        m = self.mgr
+        try:
+            if op == 'liste':
+                import store
+                c['dosyalar'] = [[e['name'], e['size']] for e in store.listing()][:80]
+                c['calisan'] = [j.name for j in m.running_jobs()]
+            elif op == 'calistir':
+                import store
+                ad = store.safe(k.get('ad', ''))
+                if m.mod_bul(ad) == 'solo':
+                    raise ValueError('solo projeler uzaktan baslatilamaz')
+                p = store.path(ad)
+                import os
+                os.stat(p)
+                c['ok'], c['hata'] = m.start(ad, p)
+            elif op == 'durdur':
+                c['ok'], c['hata'] = m.stop(k.get('ad', ''))
+            elif op == 'hepsini_durdur':
+                c['durdu'] = m.stop_all()
+            elif op == 'durum':
+                c['durum'] = self._durum()
+            elif op == 'log':
+                sure = min(int(k.get('sure', 90)), 300)
+                if not self._log_bitis:
+                    self._log_seq = m.log_since(1 << 30)[1]
+                self._log_bitis = time.ticks_add(time.ticks_ms(), sure * 1000)
+                return
+            elif op == 'yeniden':
+                self.yayinla('yanit', c)
+                self._yaz('uzaktan yeniden baslatma')
+                time.sleep_ms(300)
+                import machine
+                machine.reset()
+            elif op == 'unut':
+                self._yaz('cihaz hesaptan kaldirildi; bulut kapatildi')
+                unut()
+                self.durdur()
+                return
+            else:
+                c['ok'] = False
+                c['hata'] = 'bilinmeyen komut'
+        except Exception as e:
+            c['ok'] = False
+            c['hata'] = str(e)
+        self.yayinla('yanit', c)
+        if op in ('calistir', 'durdur', 'hepsini_durdur'):
+            self._durum_yolla(True)
+
+    def _durum(self):
+        import sys
+        d = {'cevrimici': True, 'surum': SURUM, 'kart': _kart(),
+             'ram': gc.mem_free(), 'calisma': time.ticks_ms() // 1000,
+             'calisan': [j.name for j in self.mgr.running_jobs()][:10],
+             'fw': sys.version.split(';')[-1].strip()[:40]}
+        try:
+            import network
+            w = network.WLAN(network.STA_IF)
+            d['ip'] = w.ifconfig()[0]
+            d['rssi'] = w.status('rssi')
+        except Exception:
+            pass
+        return d
+
+    def _durum_yolla(self, zorla=False):
+        d = self._durum()
+        ozet = '%s|%s' % (d.get('calisan'), d.get('ip'))
+        simdi = time.ticks_ms()
+        if zorla or ozet != self._son_durum or \
+                time.ticks_diff(simdi, self._durum_zaman) > 120000:
+            self._son_durum = ozet
+            self._durum_zaman = simdi
+            self.yayinla('durum', d, kalici=True)
+
+    def _log_yolla(self, simdi):
+        if time.ticks_diff(self._log_bitis, simdi) <= 0:
+            self._log_bitis = 0
+            return
+        if time.ticks_diff(simdi, self._log_zaman) < 700:
+            return
+        self._log_zaman = simdi
+        satirlar, ust = self.mgr.log_since(self._log_seq)
+        if not satirlar:
+            return
+        satirlar = satirlar[-20:]
+        self._log_seq = ust
+        self.yayinla('log', {'s': [[r[1], r[2][:160]] for r in satirlar]})
+
+    # ----------------------------------------------------------- tik
+    def tik(self):
+        """Bos tur kancasindan her turda; isi yoksa hemen doner."""
+        if self.bitti:
+            return
+        simdi = time.ticks_ms()
+        if self.s is None:
+            if time.ticks_diff(simdi, self._sonraki) < 0:
+                return
+            try:
+                self._baglan()
+            except Exception as e:
+                self._kop(e)
+            return
+        try:
+            for _ in range(4):
+                if not self._poll.poll(0):
+                    break
+                p = self.s.read(256)
+                if p is None:
+                    break
+                if not p:
+                    raise OSError('baglanti kapandi')
+                self._al.extend(p)
+                self._son_gelen = simdi
+                if len(self._al) > 20000:
+                    raise OSError('tampon tasti')
+            if self._al:
+                self._ws_cozu()
+            if self._mq:
+                self._mqtt_cozu()
+            if self.s is None:
+                return
+            if time.ticks_diff(simdi, self._son_giden) > self.CANLI * 1000 - 5000:
+                self._ws_gonder(b'\xc0\x00')          # PINGREQ
+            if time.ticks_diff(simdi, self._son_gelen) > self.CANLI * 2500:
+                raise OSError('sunucudan ses yok')
+            if self._log_bitis:
+                self._log_yolla(simdi)
+            if time.ticks_diff(simdi, self._durum_zaman) > 15000:
+                self._durum_yolla()
+        except Exception as e:
+            if self.s is not None:
+                self._kop(e)
+
+
+    def durdur(self):
+        """Bulutu kapat (ayar kapatildi ya da cihaz unutuldu)."""
+        global _tek
+        self.bitti = True
+        if self.s is not None:
+            try:
+                self.yayinla('durum', {'cevrimici': False}, kalici=True)
+                self._ws_gonder(b'\xe0\x00')        # DISCONNECT
+            except Exception:
+                pass
+        self._kapat()
+        _tek = None
+
+
+def baslat(mgr):
+    """main.py: ayar acik ve kart eslenmisse cagirir; Bulut nesnesi doner."""
+    global _tek
+    S = _ayar()
+    if not (S.get('bulut', False) and S.get('bulut_id', '') and S.get('bulut_anahtar', '')):
+        return None
+    _tek = Bulut(mgr)
+    return _tek

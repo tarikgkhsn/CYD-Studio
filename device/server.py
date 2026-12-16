@@ -496,6 +496,53 @@ class Server:
                                      'files': store.listing(),
                                      'modlar': settings.get('modlar', {}) or {}})
 
+        # ---- bulut (Cihazlarim / uzaktan kontrol) -------------------
+        # Ayar kapaliyken bulut modulu import edilmez; durum ayarlardan okunur.
+        if path == '/api/bulut' and method == 'GET':
+            import sys
+            b = sys.modules.get('bulut')
+            t = b and b._tek
+            return self._json(conn, {'ok': True,
+                                     'acik': bool(settings.get('bulut', False)),
+                                     'eslenmis': bool(settings.get('bulut_id', '')),
+                                     'id': settings.get('bulut_id', ''),
+                                     'calisiyor': bool(t),
+                                     'bagli': bool(t and t.bagli()),
+                                     'not': t.not_ if t else ''})
+
+        if path == '/api/bulut/esle' and method == 'POST':
+            try:
+                import bulut
+                bulut.esle(q.get('kod', ''), q.get('ad') or None)
+            except Exception as e:
+                return self._err(conn, e)
+            m.system('bulut: kart hesaba eslendi')
+            return self._ok(conn, reset=True)
+
+        if path == '/api/bulut' and method == 'POST':
+            ac = q.get('ac') == '1'
+            if ac and not settings.get('bulut_id', ''):
+                return self._err(conn, 'once karti esle')
+            settings.save(bulut=ac)
+            import sys
+            b = sys.modules.get('bulut')
+            yeniden = False
+            if not ac and b and b._tek:
+                b._tek.durdur()
+            elif ac and not (b and b._tek):
+                yeniden = True              # acilista baglanir
+            m.system('bulut %s (panel)' % ('acildi' if ac else 'kapatildi'))
+            return self._ok(conn, acik=ac, reset=yeniden)
+
+        if path == '/api/bulut/unut' and method == 'POST':
+            import sys
+            b = sys.modules.get('bulut')
+            if b and b._tek:
+                b._tek.durdur()
+            settings.save(bulut=False, bulut_id='', bulut_anahtar='', bulut_ws='')
+            m.system('bulut: karttaki anahtar silindi')
+            return self._ok(conn)
+
         if path == '/api/ozet':
             # ?boyut=1711,2345 -> bu boyuttaki proje dosyalarinin ozeti
             try:

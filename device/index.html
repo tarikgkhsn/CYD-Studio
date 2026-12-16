@@ -294,6 +294,19 @@ while not cyd.should_stop():
     </div>
     <div class="hint" id="dispNow">-</div>
   </div>
+  <div id="bulutBox" style="border-top:1px solid var(--line);margin:16px 0 0;padding-top:12px;display:none">
+    <b style="font-size:12.5px" data-t="bulutAyar"></b>
+    <div class="hint" style="margin-top:6px" id="bulutNot"></div>
+    <div id="bulutEsle" style="display:none;margin-top:8px">
+      <div style="display:flex;gap:6px"><input id="bulutKod" inputmode="numeric" maxlength="9" data-tp="bulutKodYer" style="flex:1;letter-spacing:2px"><button class="p" onclick="bulutEsle(this)" data-t="bulutEsleBtn"></button></div>
+      <div class="hint" data-t="bulutEsleNot"></div>
+    </div>
+    <div id="bulutAcik" class="row" style="display:none;margin-top:8px">
+      <div><button style="width:100%" onclick="bulutAc(1)" data-t="bulutAcBtn"></button></div>
+      <div><button style="width:100%" onclick="bulutAc(0)" data-t="bulutKapatBtn"></button></div>
+      <div><button class="d" style="width:100%" onclick="bulutUnut()" data-t="bulutUnutBtn"></button></div>
+    </div>
+  </div>
   <div id="cihazBox" style="border-top:1px solid var(--line);margin:16px 0 0;padding-top:12px;display:none">
     <b style="font-size:12.5px" data-t="cihazAyar"></b>
     <div class="hint" style="margin-top:6px" data-t="cihazNot"></div>
@@ -380,7 +393,7 @@ function $(i){return document.getElementById(i)}
    karta tek bayt maliyeti yok. Karttan gelen log satirlari cevrilmez -
    onlar icerik. Sade panel (boards/nodemcu) ayni anahtarlari kullanir. */
 var DIL={
-tr:{begeni:'beğeni',dosya:'dosya',geri:'Geri',projeBulundu:'proje',cihazdaVar:'cihazda var',farkliSurum:'cihazda farklı sürümü var',tumKartlar:'tüm kartlar',tumKat:'tüm kategoriler',kat_led:'LED',kat_sicaklik:'Sıcaklık',kat_isik:'Işık',kat_hareket:'Hareket',kat_ekran:'Ekran',kat_dokunmatik:'Dokunmatik',kat_buton:'Buton',kat_ag:'Ağ/HTTP',kat_ble:'BLE',kat_ses:'Ses',kat_motor:'Motor/röle',kat_depolama:'SD',kat_haberlesme:'I2C/SPI',kat_oyun:'Oyun',kat_arac:'Araç',kat_egitim:'Eğitim',magazaIndirCalistir:'İndir+çalıştır',cihazAyar:'Cihaz',cihazNot:'Kartın ekranındaki Ayarlar ile aynı ayarlar. Değişiklik hemen kaydedilir.',cihazEski:'bu firmware bu ayarı desteklemiyor, kartı güncelle',cihazReset:'Bu ayar yeniden başlatınca geçerli. Kart şimdi yeniden başlasın mı?',yenidenBasliyor:'kart yeniden başlıyor…',ci_parlaklik:'Parlaklık',ci_ekran_uyku:'Ekran uykusu',ci_tik_sesi:'Dokunma sesi',ci_cpu_freq:'İşlemci',ci_wifi_pm:'WiFi tasarruf',ci_solo_wifi:'Solo modda WiFi',ci_usb_kopru:'USB köprüsü',ci_log_satir:'Canlı log',ci_kalici_log:'Kalıcı log',acik:'açık',kapali:'kapalı',oto:'otomatik (ışık sensörü)',satir:'satır',tara:'Tara',agBulundu:' ağ bulundu, listeden seç',magaza:'Mağaza',magazaAra:'ara: led, sıcaklık, ekran…',magazaNot:'cyd.nuvaka.com Atölyesi: paylaşılan projeleri ara, İndir deyince dosya karta yazılır.',magazaYok:'eşleşen proje yok',magazaOffline:'cyd.nuvaka.com erişilemiyor (internet var mı?)',magazaIndir:'İndir',magazaAc:'Sitede aç',magazaInd:'indirme',magazaIndi:' dosya karta indirildi',magazaVar:' zaten var. Üzerine yazılsın mı?',uygulamalar:'Uygulamalar:',bosta:'boşta',projeCalisiyor:' proje çalışıyor',baglantiYok:'bağlantı yok',
+tr:{bulutAyar:'Bulut — Cihazlarım (uzaktan kontrol)',bulutYok:'Kart bir hesaba bağlı değil. cyd.nuvaka.com/devices sayfasında "Cihaz ekle" de, çıkan 8 haneli kodu buraya yaz.',bulutKodYer:'8 haneli kod',bulutEsleBtn:'Eşle',bulutEsleNot:'Bağlantı şifreli (TLS). Açıkken yaklaşık 5 KB RAM kullanır; kapalıyken hiç.',bulutAcBtn:'Aç',bulutKapatBtn:'Kapat',bulutUnutBtn:'Anahtarı sil',bulutBagli:'bağlı',bulutBaglaniyor:'bağlanıyor',bulutYenidenBaslat:'yeniden başlatınca bağlanır',bulutReset:'Bulut yeniden başlatınca bağlanır. Kart şimdi yeniden başlasın mı?',bulutKod8:'kod 8 haneli olmalı',bulutEslendi:'kart hesabına bağlandı',bulutUnutSor:'Karttaki bulut anahtarı silinsin mi? Kartı cyd.nuvaka.com/devices sayfasından da kaldır.',bulutUnutuldu:'anahtar silindi',begeni:'beğeni',dosya:'dosya',geri:'Geri',projeBulundu:'proje',cihazdaVar:'cihazda var',farkliSurum:'cihazda farklı sürümü var',tumKartlar:'tüm kartlar',tumKat:'tüm kategoriler',kat_led:'LED',kat_sicaklik:'Sıcaklık',kat_isik:'Işık',kat_hareket:'Hareket',kat_ekran:'Ekran',kat_dokunmatik:'Dokunmatik',kat_buton:'Buton',kat_ag:'Ağ/HTTP',kat_ble:'BLE',kat_ses:'Ses',kat_motor:'Motor/röle',kat_depolama:'SD',kat_haberlesme:'I2C/SPI',kat_oyun:'Oyun',kat_arac:'Araç',kat_egitim:'Eğitim',magazaIndirCalistir:'İndir+çalıştır',cihazAyar:'Cihaz',cihazNot:'Kartın ekranındaki Ayarlar ile aynı ayarlar. Değişiklik hemen kaydedilir.',cihazEski:'bu firmware bu ayarı desteklemiyor, kartı güncelle',cihazReset:'Bu ayar yeniden başlatınca geçerli. Kart şimdi yeniden başlasın mı?',yenidenBasliyor:'kart yeniden başlıyor…',ci_parlaklik:'Parlaklık',ci_ekran_uyku:'Ekran uykusu',ci_tik_sesi:'Dokunma sesi',ci_cpu_freq:'İşlemci',ci_wifi_pm:'WiFi tasarruf',ci_solo_wifi:'Solo modda WiFi',ci_usb_kopru:'USB köprüsü',ci_log_satir:'Canlı log',ci_kalici_log:'Kalıcı log',acik:'açık',kapali:'kapalı',oto:'otomatik (ışık sensörü)',satir:'satır',tara:'Tara',agBulundu:' ağ bulundu, listeden seç',magaza:'Mağaza',magazaAra:'ara: led, sıcaklık, ekran…',magazaNot:'cyd.nuvaka.com Atölyesi: paylaşılan projeleri ara, İndir deyince dosya karta yazılır.',magazaYok:'eşleşen proje yok',magazaOffline:'cyd.nuvaka.com erişilemiyor (internet var mı?)',magazaIndir:'İndir',magazaAc:'Sitede aç',magazaInd:'indirme',magazaIndi:' dosya karta indirildi',magazaVar:' zaten var. Üzerine yazılsın mı?',uygulamalar:'Uygulamalar:',bosta:'boşta',projeCalisiyor:' proje çalışıyor',baglantiYok:'bağlantı yok',
 tumunuDurdur:'Tümünü durdur',panel:'Panel',dokuman:'Doküman',ayarlar:'Ayarlar',reset:'Yeniden başlat',
 projeler:'Projeler',yeni:'+ yeni',yukle:'yükle',ara:'ara…  ( / )',dosyaYok:'dosya seçilmedi',
 kaydet:'Kaydet',calistir:'Çalıştır',durdur:'Durdur',kayitliLog:'Kayıtlı log',
@@ -436,7 +449,7 @@ suAn:'şu an: yön ',renk:', renk ',kaydedildiBuyuk:' — KAYDEDİLDİ',kaydedil
 wifiKaydedildi:'kaydedildi, kart yeniden başlatılıyor…',eslesenYok:'eşleşen yok',
 hicDosya:'Hiç dosya yok.<br>"+ yeni" ile oluştur ya da sürükleyip bırak.',kaydedilmemis:'Kaydedilmemiş değişiklikler var.',
 yeniAdVer:'Yeni ad:'},
-en:{begeni:'likes',dosya:'files',geri:'Back',projeBulundu:'projects',cihazdaVar:'on this board',farkliSurum:'different version on this board',tumKartlar:'all boards',tumKat:'all categories',kat_led:'LED',kat_sicaklik:'Temperature',kat_isik:'Light',kat_hareket:'Motion',kat_ekran:'Display',kat_dokunmatik:'Touch',kat_buton:'Button',kat_ag:'Network/HTTP',kat_ble:'BLE',kat_ses:'Sound',kat_motor:'Motor/relay',kat_depolama:'SD',kat_haberlesme:'I2C/SPI',kat_oyun:'Game',kat_arac:'Tool',kat_egitim:'Education',magazaIndirCalistir:'Download+run',cihazAyar:'Device',cihazNot:'The same settings as Settings on the board\'s screen. Changes are saved at once.',cihazEski:'this firmware does not support this setting; update the board',cihazReset:'This setting takes effect after a restart. Restart the board now?',yenidenBasliyor:'board is restarting…',ci_parlaklik:'Brightness',ci_ekran_uyku:'Screen sleep',ci_tik_sesi:'Touch sound',ci_cpu_freq:'CPU',ci_wifi_pm:'WiFi power save',ci_solo_wifi:'WiFi in solo mode',ci_usb_kopru:'USB bridge',ci_log_satir:'Live log',ci_kalici_log:'Persistent log',acik:'on',kapali:'off',oto:'auto (light sensor)',satir:'lines',tara:'Scan',agBulundu:' networks found, pick one from the list',magaza:'Store',magazaAra:'search: led, temperature, display…',magazaNot:'The cyd.nuvaka.com Workshop: search shared projects; Download writes the file to the board.',magazaYok:'no matching project',magazaOffline:'cyd.nuvaka.com unreachable (is there internet?)',magazaIndir:'Download',magazaAc:'Open on site',magazaInd:'downloads',magazaIndi:' file(s) downloaded to the board',magazaVar:' already exists. Overwrite?',uygulamalar:'Apps:',bosta:'idle',projeCalisiyor:' running',baglantiYok:'no connection',
+en:{bulutAyar:'Cloud — My devices (remote control)',bulutYok:'This board is not linked to an account. On cyd.nuvaka.com/devices choose "Add device" and type the 8-digit code here.',bulutKodYer:'8-digit code',bulutEsleBtn:'Link',bulutEsleNot:'The connection is encrypted (TLS). Uses about 5 KB of RAM when on, none when off.',bulutAcBtn:'On',bulutKapatBtn:'Off',bulutUnutBtn:'Delete key',bulutBagli:'connected',bulutBaglaniyor:'connecting',bulutYenidenBaslat:'connects after a restart',bulutReset:'The cloud connects after a restart. Restart the board now?',bulutKod8:'the code has 8 digits',bulutEslendi:'board linked to your account',bulutUnutSor:'Delete the cloud key on this board? Also remove the board on cyd.nuvaka.com/devices.',bulutUnutuldu:'key deleted',begeni:'likes',dosya:'files',geri:'Back',projeBulundu:'projects',cihazdaVar:'on this board',farkliSurum:'different version on this board',tumKartlar:'all boards',tumKat:'all categories',kat_led:'LED',kat_sicaklik:'Temperature',kat_isik:'Light',kat_hareket:'Motion',kat_ekran:'Display',kat_dokunmatik:'Touch',kat_buton:'Button',kat_ag:'Network/HTTP',kat_ble:'BLE',kat_ses:'Sound',kat_motor:'Motor/relay',kat_depolama:'SD',kat_haberlesme:'I2C/SPI',kat_oyun:'Game',kat_arac:'Tool',kat_egitim:'Education',magazaIndirCalistir:'Download+run',cihazAyar:'Device',cihazNot:'The same settings as Settings on the board\'s screen. Changes are saved at once.',cihazEski:'this firmware does not support this setting; update the board',cihazReset:'This setting takes effect after a restart. Restart the board now?',yenidenBasliyor:'board is restarting…',ci_parlaklik:'Brightness',ci_ekran_uyku:'Screen sleep',ci_tik_sesi:'Touch sound',ci_cpu_freq:'CPU',ci_wifi_pm:'WiFi power save',ci_solo_wifi:'WiFi in solo mode',ci_usb_kopru:'USB bridge',ci_log_satir:'Live log',ci_kalici_log:'Persistent log',acik:'on',kapali:'off',oto:'auto (light sensor)',satir:'lines',tara:'Scan',agBulundu:' networks found, pick one from the list',magaza:'Store',magazaAra:'search: led, temperature, display…',magazaNot:'The cyd.nuvaka.com Workshop: search shared projects; Download writes the file to the board.',magazaYok:'no matching project',magazaOffline:'cyd.nuvaka.com unreachable (is there internet?)',magazaIndir:'Download',magazaAc:'Open on site',magazaInd:'downloads',magazaIndi:' file(s) downloaded to the board',magazaVar:' already exists. Overwrite?',uygulamalar:'Apps:',bosta:'idle',projeCalisiyor:' running',baglantiYok:'no connection',
 tumunuDurdur:'Stop all',panel:'Panel',dokuman:'Docs',ayarlar:'Settings',reset:'Restart',
 projeler:'Projects',yeni:'+ new',yukle:'upload',ara:'search…  ( / )',dosyaYok:'no file selected',
 kaydet:'Save',calistir:'Run',durdur:'Stop',kayitliLog:'Saved log',
@@ -1048,6 +1061,7 @@ $('bCfg').onclick=function(){
     dRot=(c.rotation==null?1:c.rotation);dBgr=c.bgr?1:0;showDisp();
     if(caps.sd!==false)depoGoster();
     cihazGoster(c.cihaz);
+    if(caps.tls!==false)bulutGoster();
     $('mCfg').className='mask on'})};
 /* Cihaz ayarlari: ekran kabugunun Ayarlar ekraniyla ayni ayarlar.
    Eski firmware 'cihaz' gondermez; o zaman bolum gizli kalir. */
@@ -1075,6 +1089,29 @@ function cihazGoster(c){
         toast(t('ci_'+k)+': '+cihazEtiket(k,b[k]),'g');
         if(r.reset&&confirm(t('cihazReset')))api('/api/reset',{method:'POST'}).then(function(){toast(t('yenidenBasliyor'),'w');setTimeout(function(){location.reload()},9000)})})};
     kutu.appendChild(sel)})}
+/* Bulut (Cihazlarim): cyd.nuvaka.com'daki koddan esleme, ac/kapat. */
+function bulutGoster(){
+  api('/api/bulut').then(function(b){
+    if(!b||!b.ok)return;gizle('bulutBox',true);
+    $('bulutEsle').style.display=b.eslenmis?'none':'';$('bulutAcik').style.display=b.eslenmis?'':'none';
+    $('bulutNot').innerHTML=!b.eslenmis?t('bulutYok'):
+      (b.bagli?'<span class="rozet g">'+t('bulutBagli')+'</span> ':b.acik?'<span class="rozet w">'+(b.calisiyor?t('bulutBaglaniyor'):t('bulutYenidenBaslat'))+'</span> ':'<span class="rozet">'+t('kapali')+'</span> ')+
+      esc2(b.not||'')+' <a href="https://cyd.nuvaka.com/devices/" target="_blank">cyd.nuvaka.com/devices ↗</a>'})}
+function bulutSor(r){
+  if(r.reset&&confirm(t('bulutReset')))api('/api/reset',{method:'POST'}).then(function(){toast(t('yenidenBasliyor'),'w');setTimeout(function(){location.reload()},9000)})}
+function bulutEsle(bt){
+  var kod=$('bulutKod').value.replace(/\D/g,'');if(kod.length!==8)return toast(t('bulutKod8'),'e');
+  bt.disabled=true;
+  api('/api/bulut/esle?kod='+kod,{method:'POST'}).then(function(r){
+    bt.disabled=false;if(!r.ok)return toast(r.error,'e');
+    toast(t('bulutEslendi'),'g');$('bulutKod').value='';bulutGoster();bulutSor(r)})
+  .catch(function(){bt.disabled=false;toast(t('baglantiYok'),'e')})}
+function bulutAc(ac){
+  api('/api/bulut?ac='+ac,{method:'POST'}).then(function(r){
+    if(!r.ok)return toast(r.error,'e');bulutGoster();bulutSor(r)})}
+function bulutUnut(){
+  if(!confirm(t('bulutUnutSor')))return;
+  api('/api/bulut/unut',{method:'POST'}).then(function(r){r.ok?toast(t('bulutUnutuldu'),'g'):toast(r.error,'e');bulutGoster()})}
 /* WiFi tara: SSID kutusuna yakindaki aglari oneri olarak koyar. */
 function agTara(bt){
   bt.disabled=true;bt.textContent='…';

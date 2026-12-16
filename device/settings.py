@@ -37,6 +37,12 @@ DEFAULTS = {
     # gercekten cokerse temiz reset yerine flash bozulabilir.
     'disable_bod': False,
     'hostname': 'cyd',
+    # Cihazlarim / uzaktan kontrol (cyd.nuvaka.com). Kapaliyken bulut modulu
+    # hic yuklenmez. Anahtar esleme ile gelir (panel > Ayarlar > Bulut).
+    'bulut': False,
+    'bulut_id': '',
+    'bulut_anahtar': '',
+    'bulut_ws': '',
     # static addressing - leave 'ip' empty to fall back to DHCP
     'ip': '',
     'netmask': '255.255.255.0',
