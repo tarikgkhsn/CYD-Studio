@@ -27,7 +27,7 @@ not have.
 
 | Board | MCU | Hardware | Firmware | Concurrent projects |
 |---|---|---|---|---|
-| **CYD** (ESP32-2432S028R, "Cheap Yellow Display") | ESP32 | 320x240 ILI9341 display, XPT2046 touch, SD slot, RGB LED, LDR, speaker | **Custom image** (frozen core, fixed 96 KB heap, RAM diet) | 7 normal + 2 thread |
+| **CYD** (ESP32-2432S028R, "Cheap Yellow Display") | ESP32 | 320x240 ILI9341 display, XPT2046 touch, SD slot, RGB LED, LDR, speaker | **Custom image** (frozen core, fixed 96 KB heap, RAM diet) | up to 10 (8 normal + 2 thread) |
 | **NodeMCU** | ESP8266 | on-board LED, A0 analog input | **Custom image** (frozen core, asyncio) | 3 normal (no threads) |
 | **ESP32 OLED** | ESP32 | 128x64 SSD1306 OLED | Stock MicroPython v1.28, core on the filesystem | 4+ |
 

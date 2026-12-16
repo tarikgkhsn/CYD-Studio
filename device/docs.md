@@ -87,7 +87,7 @@ thread açılamayabilir. Doğru ölçüm: panelin sistem kutusu ya da `cyd.dram(
 |---|---|---|
 | Dahili DRAM boş, panel açık | 27,8 KB | **55 KB** |
 | Python heap boş | 80 / 137 (otomatik büyür, DRAM'i yutar) | 75 / 94 (**sabit 96 KB**) |
-| Aynı anda proje | 1 (2.'si `can't create thread`) | 7 normal + 2–3 thread |
+| Aynı anda proje | 1 (2.'si `can't create thread`) | 10 hafif (8 normal + 2 thread), 1,5 KB'lık 8 |
 
 Firmware ne yaptı: çekirdek 12 modül flash'a dondu; heap sabitlendi
 (otomatik ikiye katlama DRAM'i 76→12 KB'ye düşürüyordu); lwIP/WiFi

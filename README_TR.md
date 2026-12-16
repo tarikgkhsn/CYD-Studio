@@ -26,7 +26,7 @@ kartta olmayan donanımın düğmelerini kendisi gizler.
 
 | Kart | İşlemci | Donanım | Firmware | Aynı anda proje |
 |---|---|---|---|---|
-| **CYD** (ESP32-2432S028R, "Cheap Yellow Display") | ESP32 | 320x240 ILI9341 ekran, XPT2046 dokunmatik, SD, RGB LED, LDR, hoparlör | **Özel imaj** (çekirdek dondurulmuş, sabit 96 KB heap, RAM diyeti) | 7 normal + 2 thread |
+| **CYD** (ESP32-2432S028R, "Cheap Yellow Display") | ESP32 | 320x240 ILI9341 ekran, XPT2046 dokunmatik, SD, RGB LED, LDR, hoparlör | **Özel imaj** (çekirdek dondurulmuş, sabit 96 KB heap, RAM diyeti) | 10'a kadar (8 normal + 2 thread) |
 | **NodeMCU** | ESP8266 | dahili LED, A0 analog | **Özel imaj** (çekirdek dondurulmuş, asyncio) | 3 normal (thread yok) |
 | **ESP32 OLED** | ESP32 | 128x64 SSD1306 OLED | Stok MicroPython v1.28, çekirdek dosya sisteminde | 4+ |
 

@@ -87,7 +87,7 @@ or `cyd.dram()`.
 |---|---|---|
 | Internal DRAM free, panel up | 27.8 KB | **55 KB** |
 | Python heap free | 80 / 137 (auto-grows, swallows DRAM) | 75 / 94 (**fixed 96 KB**) |
-| Concurrent projects | 1 (2nd: `can't create thread`) | 7 normal + 2–3 threads |
+| Concurrent projects | 1 (2nd: `can't create thread`) | 10 light (8 normal + 2 threads), 8 of 1.5 KB |
 
 What the firmware changed: 12 core modules frozen into flash; the heap is fixed
 (auto-doubling dropped DRAM from 76 to 12 KB); smaller lwIP/Wi-Fi buffers
