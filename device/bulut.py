@@ -412,6 +412,8 @@ class Bulut:
                 c['durdu'] = m.stop_all()
             elif op == 'durum':
                 c['durum'] = self._durum()
+            elif op in ('oku', 'yaz', 'sil', 'ad'):
+                self._dosya(op, k, c)
             elif op == 'log':
                 sure = min(int(k.get('sure', 90)), 300)
                 if not self._log_bitis:
@@ -441,6 +443,67 @@ class Bulut:
         self.yayinla('yanit', c)
         if op in ('calistir', 'durdur', 'hepsini_durdur'):
             self._durum_yolla(True)
+
+    # Dosyalar yalniz proje klasorunde (store); sunucu buyuk dosyayi
+    # PARCA parca (en cok 2 KB) okur/yazar: kartta tek seferde kucuk tampon.
+    PARCA = 2048
+
+    def _dosya(self, op, k, c):
+        import store
+        import os
+        import binascii
+        ad = store.safe(k.get('ad', ''))
+        p = store.path(ad)
+        if op == 'oku':
+            ofs = int(k.get('ofs', 0))
+            c['boyut'] = os.stat(p)[6]
+            with open(p, 'rb') as f:
+                f.seek(ofs)
+                v = f.read(self.PARCA)
+            c['v'] = binascii.b2a_base64(v).strip().decode()
+            return
+        j = self.mgr.jobs.get(ad)
+        if j and j.running:
+            raise ValueError('once durdur')
+        if op == 'yaz':
+            # Once gecici dosyaya; son parca gelince yerine konur: yarim
+            # kalan yukleme eski dosyayi bozmaz.
+            g = p + '.~'
+            ofs = int(k.get('ofs', 0))
+            if ofs and os.stat(g)[6] != ofs:
+                raise ValueError('parca sirasi bozuk')
+            with open(g, 'wb' if ofs == 0 else 'ab') as f:
+                f.write(binascii.a2b_base64(k.get('v', '')))
+            if k.get('son'):
+                c['boyut'] = os.stat(g)[6]
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+                os.rename(g, p)
+        elif op == 'sil':
+            os.remove(p)
+            self._oto(ad, None)
+        else:
+            yeni = store.safe(k.get('yeni', ''))
+            try:
+                os.stat(store.path(yeni))
+                raise ValueError('bu adda dosya var')
+            except OSError:
+                pass
+            os.rename(p, store.path(yeni))
+            self._oto(ad, yeni)
+
+    def _oto(self, eski, yeni):
+        # otomatik baslatma listesi panelin yaptigi gibi guncellenir
+        S = _ayar()
+        a = list(S.get('autostart', []) or [])
+        if eski in a:
+            if yeni:
+                a[a.index(eski)] = yeni
+            else:
+                a.remove(eski)
+            S.save(autostart=a)
 
     def _durum(self):
         import sys
@@ -501,7 +564,9 @@ class Bulut:
             return
         try:
             mv = memoryview(self._tampon)
-            for _ in range(4):
+            # Normalde tek okuma bosa doner; dosya parcasi gelirken (2-3 KB)
+            # ayni turda hepsini al.
+            for _ in range(24):
                 n = self.s.readinto(self._tampon)
                 if n is None:
                     break
