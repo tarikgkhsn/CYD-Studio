@@ -171,13 +171,15 @@ class _Tunel:
         return len(v)
 
     def _yolla(self, son):
+        # JSON elle kurulur: base64 metni kopyalanmadan (sondaki \n haric)
+        # dogrudan gonderilir; parca basina tek ~4 KB'lik ayirma.
         import binascii
-        d = {'n': self.n, 'i': self.i, 'v': binascii.b2a_base64(self.b).strip().decode()}
-        if son:
-            d['son'] = 1
+        v = binascii.b2a_base64(self.b)
         self.b = bytearray()
+        bas = ('{"n":"%s","i":%d,"v":"' % (self.n, self.i)).encode()
         self.i += 1
-        self.bulut.yayinla('http', d)
+        self.bulut.yayinla('http', None, parcalar=(
+            bas, memoryview(v)[:-1], b'","son":1}' if son else b'"}'))
 
     def bitir(self, kapaniyor=False):
         if self.bitti:
@@ -337,13 +339,33 @@ class Bulut:
     def _paket(self, tur, govde):
         self._ws_gonder(bytes((tur,)) + _uzunluk(len(govde)) + govde)
 
-    def yayinla(self, alt, veri, kalici=False):
+    def yayinla(self, alt, veri, kalici=False, parcalar=None):
+        """veri: dict/bytes; parcalar: art arda gonderilecek bayt parcalari
+        (birlestirilmez). Butun ayirmalar yazmadan ONCE yapilir: bellek
+        yetmezse hata cagirana gider, baglanti kopmaz (eskiden konu+yuk+paket
+        birlestirmesi 4 KB'lik mesajda bellek hatasi verip buluta yeniden
+        baglaniyordu, o arada site istekleri 503 aliyordu - olculdu)."""
         if self.s is None:
             return False
-        if not isinstance(veri, (bytes, bytearray)):
-            veri = json.dumps(veri).encode()
+        if parcalar is None:
+            if not isinstance(veri, (bytes, bytearray)):
+                veri = json.dumps(veri).encode()
+            parcalar = (veri,)
+        konu = _metin(self.kok + 'o/' + alt)
+        n = len(konu)
+        for p in parcalar:
+            n += len(p)
+        bas = bytes((0x30 | (1 if kalici else 0),)) + _uzunluk(n)
+        n += len(bas)
+        ws = bytes((0x82, 0x80 | n, 0, 0, 0, 0)) if n < 126 else \
+            bytes((0x82, 0x80 | 126, n >> 8, n & 0xFF, 0, 0, 0, 0))
         try:
-            self._paket(0x30 | (1 if kalici else 0), _metin(self.kok + 'o/' + alt) + veri)
+            self._gonder(ws)
+            self._gonder(bas)
+            self._gonder(konu)
+            for p in parcalar:
+                self._gonder(p)
+            self._son_giden = time.ticks_ms()
             return True
         except Exception as e:
             self._kop(e)
@@ -570,6 +592,7 @@ class Bulut:
         yol = k.get('p', '/')
         yol, _, qs = yol.partition('?')
         import server
+        gc.collect()                        # cevap parcalari icin bitisik yer
         t = _Tunel(self, n)
         try:
             srv._route(t, k.get('y', 'GET'), yol, server._parse_qs(qs), govde)

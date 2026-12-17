@@ -661,11 +661,14 @@ class Server:
 
         # ---- files ----------------------------------------------------
         if path == '/api/file':
+            # 512 B'lik parcalarla akitilir: dosyanin tamami RAM'e alinmaz
+            # (buyuk dosyada 'memory allocation failed' veriyordu).
             try:
-                return self._send(conn, '200 OK', 'text/plain; charset=utf-8',
-                                  store.read(q.get('name', '')))
+                p = store.path(q.get('name', ''))
+                os.stat(p)
             except Exception as e:
                 return self._err(conn, e, '404 Not Found')
+            return self._send_file(conn, p, 'text/plain; charset=utf-8')
 
         if path == '/api/save' and method == 'POST':
             try:
