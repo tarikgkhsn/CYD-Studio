@@ -8,13 +8,14 @@ import network
 
 _BOOT_MS = time.ticks_ms()
 
+# machine.*_RESET sabitleri (ESP32): 1 PWRON, 2 HARD (dugme, machine.reset,
+# panic), 3 WDT, 4 DEEPSLEEP, 5 SOFT. Eski tablo 3'u "yazilim" saniyordu.
 _RESET_CAUSES = {
     1: 'guc verildi',
-    2: 'harici reset',
-    3: 'yazilim reset',
-    4: 'watchdog',
-    5: 'derin uykudan',
-    6: 'brownout (dusuk voltaj)',
+    2: 'reset (dugme/yazilim)',
+    3: 'watchdog (kilitlenme)',
+    4: 'derin uykudan',
+    5: 'yumusak reset',
 }
 
 

@@ -394,8 +394,19 @@ class Bulut:
         m = self.mgr
         try:
             if op == 'liste':
+                # Sayfali: adlar ucuz (ilistdir), boyut icin yalniz istenen
+                # sayfadaki dosyalara bakilir (FAT'te her stat klasoru tarar).
                 import store
-                c['dosyalar'] = [[e['name'], e['size']] for e in store.listing()][:80]
+                import os
+                b = store.base()
+                adlar = [e for e in os.ilistdir(b) if e[1] != 0x4000]
+                adlar.sort(key=lambda e: (not e[0].endswith('.py'), e[0].lower()))
+                adet = max(1, min(int(k.get('adet', 80)), 80))
+                bas = max(0, int(k.get('sayfa', 0))) * adet
+                c['toplam'] = len(adlar)
+                c['dosyalar'] = [[e[0], e[3] if len(e) > 3 and e[3] >= 0 else os.stat(b + '/' + e[0])[6]]
+                                 for e in adlar[bas:bas + adet]]
+                del adlar
                 c['calisan'] = [j.name for j in m.running_jobs()]
             elif op == 'calistir':
                 import store
@@ -412,7 +423,16 @@ class Bulut:
                 c['durdu'] = m.stop_all()
             elif op == 'durum':
                 c['durum'] = self._durum()
-            elif op in ('oku', 'yaz', 'sil', 'ad'):
+            elif op == 'ayarlar':
+                import server
+                c['ayarlar'] = server.ayarlar(m)
+            elif op == 'ayar':
+                import server
+                a = k.get('a')
+                if not isinstance(a, dict):
+                    raise ValueError('ayar yok')
+                c['kaydedilen'], c['yeniden'] = server.ayar_uygula(a, m, True)
+            elif op in ('oku', 'yaz', 'sil', 'ad', 'var'):
                 self._dosya(op, k, c)
             elif op == 'log':
                 sure = min(int(k.get('sure', 90)), 300)
@@ -454,6 +474,12 @@ class Bulut:
         import binascii
         ad = store.safe(k.get('ad', ''))
         p = store.path(ad)
+        if op == 'var':
+            try:
+                c['boyut'] = os.stat(p)[6]
+            except OSError:
+                c['boyut'] = -1
+            return
         if op == 'oku':
             ofs = int(k.get('ofs', 0))
             c['boyut'] = os.stat(p)[6]

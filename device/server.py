@@ -144,6 +144,41 @@ def _cihaz_uygula(a, m):
     return 'cpu_freq' in a or 'usb_kopru' in a or 'ble' in a
 
 
+def ayar_uygula(data, m, uzak=False):
+    """Panelin ve bulutun ortak ayar yolu: gecerli olanlari kaydeder ve
+    hemen uygular. (kaydedilenler, yeniden baslatma gerekir mi) doner.
+    uzak=True (bulut): AP adi/sifresi ve ekran yonu degistirilemez."""
+    allowed = {}
+    for k in (('splash',) if uzak else ('rotation', 'splash', 'ap_ssid', 'ap_password')):
+        if k in data:
+            allowed[k] = data[k]
+    if 'splash' in allowed and type(allowed['splash']) is not bool:
+        raise ValueError('splash')
+    for k, v in data.items():
+        if k in _CIHAZ and v in _CIHAZ[k][1] and \
+                (type(v) is type(_CIHAZ[k][0]) or v == 'oto'):
+            allowed[k] = v
+    settings.save(**allowed)
+    if 'splash' in allowed and hasattr(m, 'kabuk'):
+        # CYD: ekran kabugu canli acilir/kapanir
+        (kabuk_ac if allowed['splash'] else kabuk_kapat)(m)
+        allowed['canli'] = True
+    return allowed, _cihaz_uygula(allowed, m)
+
+
+def ayarlar(m):
+    """Bulut icin: ayarlarin su anki degerleri ve kartin yetenekleri."""
+    d = {'splash': settings.get('splash', True), 'kabuk': hasattr(m, 'kabuk'),
+         'kabuk_acik': getattr(m, 'kabuk', None) is not None,
+         'cihaz': dict((k, settings.get(k, v[0])) for k, v in _CIHAZ.items())}
+    try:
+        import esp32
+        d['dahili_bos'] = sum(r[1] for r in esp32.idf_heap_info(esp32.HEAP_DATA))
+    except Exception:
+        pass
+    return d
+
+
 def _veda_ekrani(mesaj):
     """Yeniden baslamadan once logo: kabuklu kartta (CYD) logo ve mesaj,
     kendi logosu olan kucuk ekranli kartta (OLED) yalniz logo. Ekran
@@ -794,21 +829,8 @@ class Server:
         if path == '/api/settings' and method == 'POST':
             try:
                 data = json.loads(body) if body else {}
-                allowed = {}
-                for k in ('rotation', 'splash', 'ap_ssid', 'ap_password'):
-                    if k in data:
-                        allowed[k] = data[k]
-                for k, v in data.items():
-                    if k in _CIHAZ and v in _CIHAZ[k][1] and \
-                            (type(v) is type(_CIHAZ[k][0]) or v == 'oto'):
-                        allowed[k] = v
-                settings.save(**allowed)
-                if 'splash' in allowed and hasattr(m, 'kabuk'):
-                    # CYD: ekran kabugu canli acilir/kapanir
-                    (kabuk_ac if allowed['splash'] else kabuk_kapat)(m)
-                    allowed['canli'] = True
-                return self._ok(conn, reset=_cihaz_uygula(allowed, m),
-                                **allowed)
+                allowed, reset = ayar_uygula(data, m)
+                return self._ok(conn, reset=reset, **allowed)
             except Exception as e:
                 return self._err(conn, e)
 
