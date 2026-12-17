@@ -149,11 +149,12 @@ def ayar_uygula(data, m, uzak=False):
     hemen uygular. (kaydedilenler, yeniden baslatma gerekir mi) doner.
     uzak=True (bulut): AP adi/sifresi ve ekran yonu degistirilemez."""
     allowed = {}
-    for k in (('splash',) if uzak else ('rotation', 'splash', 'ap_ssid', 'ap_password')):
+    for k in (('splash', 'web') if uzak else ('rotation', 'splash', 'web', 'ap_ssid', 'ap_password')):
         if k in data:
             allowed[k] = data[k]
-    if 'splash' in allowed and type(allowed['splash']) is not bool:
-        raise ValueError('splash')
+    for k in ('splash', 'web'):
+        if k in allowed and type(allowed[k]) is not bool:
+            raise ValueError(k)
     for k, v in data.items():
         if k in _CIHAZ and v in _CIHAZ[k][1] and \
                 (type(v) is type(_CIHAZ[k][0]) or v == 'oto'):
@@ -163,6 +164,14 @@ def ayar_uygula(data, m, uzak=False):
         # CYD: ekran kabugu canli acilir/kapanir
         (kabuk_ac if allowed['splash'] else kabuk_kapat)(m)
         allowed['canli'] = True
+    srv = getattr(m, 'panel', None)
+    if 'web' in allowed and hasattr(srv, 'web_kapat'):
+        # web paneli canli acilir/kapanir (soket kapaninca DRAM bosalir)
+        if allowed['web']:
+            srv.web_ac()
+        else:
+            srv.web_kapat()
+        m.system('ayar: web paneli %s' % ('acik' if allowed['web'] else 'kapali'))
     return allowed, _cihaz_uygula(allowed, m)
 
 
@@ -170,6 +179,8 @@ def ayarlar(m):
     """Bulut icin: ayarlarin su anki degerleri ve kartin yetenekleri."""
     d = {'splash': settings.get('splash', True), 'kabuk': hasattr(m, 'kabuk'),
          'kabuk_acik': getattr(m, 'kabuk', None) is not None,
+         'web': not getattr(getattr(m, 'panel', None), 'kapali', False),
+         'ekran': hasattr(m, 'kabuk'),
          'cihaz': dict((k, settings.get(k, v[0])) for k, v in _CIHAZ.items())}
     try:
         import esp32

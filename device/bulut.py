@@ -183,6 +183,8 @@ class Bulut:
         self._log_bitis = 0
         self._log_seq = 0
         self._log_zaman = 0
+        self._ekran = None            # ekran izleyici (yalniz biri izlerken)
+        self._ekran_bitis = 0
         self.not_ = ''
 
     def bagli(self):
@@ -348,6 +350,8 @@ class Bulut:
         self.s = None
         self._al = bytearray()
         self._mq = bytearray()
+        if self._ekran is not None:    # izleyici baglantiyla gider
+            self._ekran_kapat()
         gc.collect()
 
     def _kop(self, e):
@@ -434,6 +438,25 @@ class Bulut:
                 c['kaydedilen'], c['yeniden'] = server.ayar_uygula(a, m, True)
             elif op in ('oku', 'yaz', 'sil', 'ad', 'var'):
                 self._dosya(op, k, c)
+            elif op == 'ekran':
+                # izleyici ac/tazele (sure sn), kip degistir; sure 0: kapat
+                sure = min(int(k.get('sure', 60)), 300)
+                if sure <= 0:
+                    self._ekran_kapat()
+                else:
+                    if self._ekran is None:
+                        import ekran_izle
+                        self._ekran = ekran_izle.Izle(m, k.get('kip', 'komut'))
+                    else:
+                        self._ekran.kip_degis(k.get('kip', self._ekran.kip))
+                    if k.get('tam'):
+                        self._ekran.tam = True
+                    self._ekran_bitis = time.ticks_add(time.ticks_ms(), sure * 1000)
+                    c['kip'] = self._ekran.kip
+            elif op == 'dokun':
+                if self._ekran is None:
+                    raise ValueError('ekran izlenmiyor')
+                self._ekran.dokun(k.get('x', 0), k.get('y', 0))
             elif op == 'log':
                 sure = min(int(k.get('sure', 90)), 300)
                 if not self._log_bitis:
@@ -463,6 +486,30 @@ class Bulut:
         self.yayinla('yanit', c)
         if op in ('calistir', 'durdur', 'hepsini_durdur'):
             self._durum_yolla(True)
+
+    def _ekran_kapat(self):
+        if self._ekran is not None:
+            try:
+                self._ekran.dur()
+            except Exception:
+                pass
+        self._ekran = None
+        self._ekran_bitis = 0
+        import sys
+        sys.modules.pop('ekran_izle', None)
+        sys.modules.pop('ekran_oku', None)
+        import gc
+        gc.collect()
+
+    def _ekran_tik(self, simdi):
+        if time.ticks_diff(self._ekran_bitis, simdi) <= 0:
+            self._ekran_kapat()
+            return
+        try:
+            self._ekran.tik(self.yayinla)
+        except Exception as e:
+            self._yaz('ekran izleme kapandi: %s' % e)
+            self._ekran_kapat()
 
     # Dosyalar yalniz proje klasorunde (store); sunucu buyuk dosyayi
     # PARCA parca (en cok 2 KB) okur/yazar: kartta tek seferde kucuk tampon.
@@ -614,6 +661,8 @@ class Bulut:
                 raise OSError('sunucudan ses yok')
             if self._log_bitis:
                 self._log_yolla(simdi)
+            if self._ekran is not None:
+                self._ekran_tik(simdi)
             if time.ticks_diff(simdi, self._durum_zaman) > 15000:
                 self._durum_yolla()
         except Exception as e:

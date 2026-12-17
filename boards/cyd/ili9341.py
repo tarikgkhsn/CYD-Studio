@@ -115,6 +115,11 @@ class ILI9341:
         # Projects run concurrently; a window-then-data pair must not be
         # interleaved with another thread's drawing or the bus desyncs.
         self._lock = _thread.allocate_lock()
+        # Uzaktan izleme (sitede "Ekrani goruntule", ekran_izle.py): liste
+        # verilirse her cizim cagrisi buraya kisa bir kayit olarak eklenir;
+        # piksel gitmez, site ayni cizimi kendi tuvalinde tekrarlar.
+        # Kimse izlemezken None: maliyeti tek bir karsilastirma.
+        self.kayit = None
         # Pencere komutlari icin hazir tamponlar: her cizimde bytes() yok
         self._k1 = bytearray(1)
         self._k4 = bytearray(4)
@@ -171,6 +176,8 @@ class ILI9341:
         self._rot = rot & 3
         self.width = w
         self.height = h
+        if self.kayit is not None:
+            self.kayit.append(('r', w, h))
         if self._c is not None:
             self._c.boyut(w, h)
         self._cmd(0x36, bytes([madctl]))
@@ -214,6 +221,8 @@ class ILI9341:
 
     # ---------------- drawing ----------------
     def fill_rect(self, x, y, w, h, color):
+        if self.kayit is not None:
+            self.kayit.append(('f', int(x), int(y), int(w), int(h), color))
         if self._c is not None:
             with self._lock:
                 self._c.fill_rect(int(x), int(y), int(w), int(h), color)
@@ -268,6 +277,8 @@ class ILI9341:
     clear = fill
 
     def pixel(self, x, y, color):
+        if self.kayit is not None:
+            self.kayit.append(('p', int(x), int(y), color))
         if self._c is not None:
             with self._lock:
                 self._c.pixel(int(x), int(y), color)
@@ -295,6 +306,8 @@ class ILI9341:
         self.vline(x + w - 1, y, h, color)
 
     def line(self, x0, y0, x1, y1, color):
+        if self.kayit is not None:
+            self.kayit.append(('l', int(x0), int(y0), int(x1), int(y1), color))
         if self._c is not None:
             with self._lock:
                 self._c.line(int(x0), int(y0), int(x1), int(y1), color)
@@ -350,6 +363,8 @@ class ILI9341:
         165 ms -> birkac ms)."""
         s = str(s)
         scale = max(1, int(scale))
+        if self.kayit is not None:
+            self.kayit.append(('t', s, int(x), int(y), color, bg, scale))
         if self._c is not None:
             with self._lock:
                 return self._c.text(s, int(x), int(y), color, bg, scale)
@@ -406,6 +421,9 @@ class ILI9341:
         """Koseleri yuvarlak dolu kutu, 3 SPI islemi: ust kose satirlari tek
         blok (kose disi zemin renginde), orta tek dolgu, alt tek blok. Satir
         satir cizim 11 islemdi; her islemin ~2 ms sabit masrafi var."""
+        if self.kayit is not None:
+            self.kayit.append(('y', int(x), int(y), int(w), int(h), renk, zemin,
+                               bytes(kose)))
         if self._c is not None:
             with self._lock:
                 self._c.yuvarlak(int(x), int(y), int(w), int(h), renk, zemin,
@@ -446,6 +464,8 @@ class ILI9341:
         """Flash'taki (gomulu) RGB565 veriyi 1 KB parcalarla basar. SPI DMA
         flash'tan okuyamaz; dogrudan blit gecici olarak tamamini DRAM'e
         kopyalamaya calisirdi. Parcalar ekranin kendi tamponundan gecer."""
+        if self.kayit is not None:          # resim: izleyici bolgeyi okur
+            self.kayit.append(('b', int(x), int(y), int(w), int(h)))
         if self._c is not None:
             with self._lock:
                 self._c.blit(veri, int(x), int(y), int(w), int(h))
@@ -471,11 +491,16 @@ class ILI9341:
         """16x16 ikon (C). C surucusu yoksa False: cagiran kendisi cizer."""
         if self._c is None:
             return False
+        if self.kayit is not None:
+            self.kayit.append(('i', bytes(veri[:32]), int(x), int(y), renk,
+                               zemin, int(s)))
         with self._lock:
             self._c.ikon(veri, int(x), int(y), renk, zemin, int(s))
         return True
 
     def blit(self, buf, x, y, w, h):
+        if self.kayit is not None:
+            self.kayit.append(('b', int(x), int(y), int(w), int(h)))
         with self._lock:
             self._window(int(x), int(y), int(w), int(h))
             self._data(buf)

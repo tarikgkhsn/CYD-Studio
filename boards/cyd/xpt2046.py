@@ -4,7 +4,7 @@
 # the panels vary a lot in resistance, so a fixed z-threshold either misses
 # light touches or fires on noise. PENIRQ is a hardware answer to the same
 # question. Pressure is still read and returned, just not used as the gate.
-from time import sleep_ms
+from time import sleep_ms, ticks_ms, ticks_diff, ticks_add
 
 _CMD_X = 0xD0    # X position, 12-bit, power-down between conversions
 _CMD_Y = 0x90    # Y position
@@ -34,6 +34,21 @@ class XPT2046:
         self.invert_y = invert_y
         self._tx = bytearray(3)
         self._rx = bytearray(3)
+        # Uzaktan dokunma (sitede ekran izlenirken tiklama): [x, y, bitis_ms, okundu].
+        # Gercek parmak gibi basili gorunur; kabuk da dokunmatik okuyan
+        # projeler de ayni yoldan alir. Koordinat okunana kadar basili kalir
+        # (en cok 2 sn), okunduktan sonra kisa bir sure daha: dongu o an
+        # baska iste olsa da dokunma kaybolmaz.
+        self.uzak = None
+
+    def uzak_dokun(self, x, y):
+        self.uzak = [int(x), int(y), ticks_add(ticks_ms(), 2000), False]
+
+    def _uzak(self):
+        u = self.uzak
+        if u is not None and ticks_diff(u[2], ticks_ms()) <= 0:
+            self.uzak = u = None
+        return u
 
     # ------------------------------------------------------------ low level
     def _read(self, cmd):
@@ -47,6 +62,8 @@ class XPT2046:
 
     def pressed(self):
         """Hardware pen-down line. Falls back to pressure if IRQ is absent."""
+        if self.uzak is not None and self._uzak():
+            return True
         if self.irq is not None:
             return self.irq.value() == 0
         z1 = self._read(_CMD_Z1)
@@ -79,6 +96,13 @@ class XPT2046:
     # -------------------------------------------------------- screen coords
     def touch(self):
         """Screen coordinates (x, y), or None. Honours rotation."""
+        if self.uzak is not None:
+            u = self._uzak()
+            if u:
+                if not u[3]:            # okundu: 120 ms sonra parmak kalkar
+                    u[3] = True
+                    u[2] = ticks_add(ticks_ms(), 120)
+                return (u[0], u[1])
         r = self.raw()
         if r is None:
             return None
