@@ -237,7 +237,33 @@ class Bulut:
         self._ekran = None            # ekran izleyici (yalniz biri izlerken)
         self._http = None             # site uzerinden panel: parca parca gelen govde (n, bytearray)
         self._ekran_bitis = 0
+        self._saat_bekle = 0
         self.not_ = ''
+
+    def _saat_var(self, simdi):
+        """TLS sertifikasi tarihe bakar: saat 2000'deyken baglanmak hep
+        'certificate validity starts in the future' verir ve her hata
+        beklemeyi ikiye katlar (acilista ~40 sn cevrimdisi, olculdu). Saat
+        yoksa NTP'yi kendimiz isteriz (3 sn'den 30 sn'ye uzayan aralikla);
+        bu bekleme baglanti hatasi sayilmaz."""
+        if time.localtime()[0] >= 2025:
+            self._saat_bekle = 0
+            return True
+        try:
+            import settings
+            if not settings.get('ntp', True):
+                return True                 # NTP kapali: saati baska yol kurar
+            import netmgr
+            if netmgr.saat_ayarla(sessiz=True):
+                self._saat_bekle = 0
+                return True
+        except Exception:
+            pass
+        self._saat_bekle = min(max(self._saat_bekle * 2, 3000), 30000)
+        self._sonraki = time.ticks_add(simdi, self._saat_bekle)
+        if self.not_ != 'saat bekleniyor (NTP)':
+            self._yaz('saat bekleniyor (NTP)')
+        return False
 
     def bagli(self):
         return self.s is not None
@@ -745,6 +771,8 @@ class Bulut:
         self._son_bak = simdi
         if self.s is None:
             if time.ticks_diff(simdi, self._sonraki) < 0:
+                return
+            if self.tls and not self._saat_var(simdi):
                 return
             try:
                 self._baglan()
