@@ -453,6 +453,17 @@ class Server:
                      'yazilacak, paneli geri getirmek icin BOOT tusuna bas')
         _veda_ekrani('Solo baslatiliyor: ' + name)
         time.sleep_ms(400)
+        self._sifirla(conn)
+
+    def _sifirla(self, conn):
+        """Cevap verildikten sonra yeniden baslat. Bulut tuneli (site
+        uzerinden panel) cevabi tamponda tutar: once onu gonderir."""
+        bitir = getattr(conn, 'bitir', None)
+        if bitir:
+            try:
+                bitir(True)
+            except Exception:
+                pass
         machine.reset()
 
     def _send_file(self, conn, path, ctype):
@@ -781,7 +792,7 @@ class Server:
             self._ok(conn, msg='yeniden baslatiliyor')
             _veda_ekrani('Yeniden baslatiliyor...')
             time.sleep_ms(250)
-            machine.reset()
+            self._sifirla(conn)
             return
 
         if path == '/api/autostart' and method == 'POST':
@@ -873,7 +884,7 @@ class Server:
                 self._ok(conn, msg='kaydedildi, yeniden baslatiliyor')
                 _veda_ekrani('WiFi kaydedildi, yeniden baslatiliyor...')
                 time.sleep_ms(400)
-                machine.reset()
+                self._sifirla(conn)
             except Exception as e:
                 self._err(conn, e)
             return

@@ -146,6 +146,55 @@ def _metin(s):
     return bytes((len(s) >> 8, len(s) & 0xFF)) + s
 
 
+class _Tunel:
+    """Panelin isleyicisine baglanti yerine verilir: yazilanlari biriktirip
+    ~3 KB'lik parcalar halinde 'o/http' ile siteye yollar."""
+    PARCA = 3072
+
+    def __init__(self, b, n):
+        self.bulut = b
+        self.n = n
+        self.i = 0
+        self.b = bytearray()
+        self.bitti = False
+
+    def write(self, v):
+        # Buyuk tek yazma (ornegin dosyanin tamami) da PARCA'lik mesajlara
+        # bolunur: tek dev mesaj karti ve broker'i zorlar.
+        mv = memoryview(v)
+        while len(mv):
+            k = min(len(mv), self.PARCA - len(self.b))
+            self.b.extend(mv[:k])
+            mv = mv[k:]
+            if len(self.b) >= self.PARCA:
+                self._yolla(False)
+        return len(v)
+
+    def _yolla(self, son):
+        import binascii
+        d = {'n': self.n, 'i': self.i, 'v': binascii.b2a_base64(self.b).strip().decode()}
+        if son:
+            d['son'] = 1
+        self.b = bytearray()
+        self.i += 1
+        self.bulut.yayinla('http', d)
+
+    def bitir(self, kapaniyor=False):
+        if self.bitti:
+            return
+        self.bitti = True
+        self._yolla(True)
+        if kapaniyor:                   # kart yeniden basliyor
+            self.bulut.yayinla('durum', {'cevrimici': False, 'yeniden': True}, kalici=True)
+            time.sleep_ms(600)
+
+    def settimeout(self, t):
+        pass
+
+    def close(self):
+        pass
+
+
 class Bulut:
     CANLI = 50          # sn: MQTT keepalive (Cloudflare 100 sn bos baglantiyi keser)
 
@@ -184,6 +233,7 @@ class Bulut:
         self._log_seq = 0
         self._log_zaman = 0
         self._ekran = None            # ekran izleyici (yalniz biri izlerken)
+        self._http = None             # site uzerinden panel: parca parca gelen govde (n, bytearray)
         self._ekran_bitis = 0
         self.not_ = ''
 
@@ -453,6 +503,11 @@ class Bulut:
                         self._ekran.tam = True
                     self._ekran_bitis = time.ticks_add(time.ticks_ms(), sure * 1000)
                     c['kip'] = self._ekran.kip
+            elif op == 'http':
+                # Site uzerinden web paneli: istek panelin kendi isleyicisine
+                # gider, cevap 'o/http' ile parca parca doner (yanit yok).
+                if self._tunel(k, c):
+                    return
             elif op == 'dokun':
                 if self._ekran is None:
                     raise ValueError('ekran izlenmiyor')
@@ -486,6 +541,44 @@ class Bulut:
         self.yayinla('yanit', c)
         if op in ('calistir', 'durdur', 'hepsini_durdur'):
             self._durum_yolla(True)
+
+    # Govde en cok bu kadar (panelin kendisi de govdeyi RAM'de tutar); site
+    # 2 KB'lik parcalarla yollar (dosya yazmayla ayni boy: buyuk JSON mesaji
+    # parcali bellekte cozulemeyip sessizce dusuyordu, olculdu).
+    HTTP_GOVDE = 16 * 1024
+
+    def _tunel(self, k, c):
+        """Govde parcasi geldiyse biriktirir (cevap: yanit); son parcada
+        istegi isler ve True doner (cevap o/http ile gitti)."""
+        import binascii
+        n = k.get('n', '')
+        g = binascii.a2b_base64(k.get('g', '')) if k.get('g') else b''
+        h = self._http
+        if h is None or h[0] != n:
+            h = self._http = (n, bytearray())
+        if len(h[1]) + len(g) > self.HTTP_GOVDE:
+            self._http = None
+            raise ValueError('govde cok buyuk')
+        h[1].extend(g)
+        if not k.get('son'):
+            return False                    # ara parca: yanit ile onay
+        govde = h[1]                         # kopyasiz: bytearray (json/decode/yazma kabul eder)
+        self._http = h = None
+        srv = getattr(self.mgr, 'panel', None)
+        if srv is None:
+            raise ValueError('panel yok')
+        yol = k.get('p', '/')
+        yol, _, qs = yol.partition('?')
+        import server
+        t = _Tunel(self, n)
+        try:
+            srv._route(t, k.get('y', 'GET'), yol, server._parse_qs(qs), govde)
+        except Exception as e:
+            if not t.i and not t.b:
+                t.write(('HTTP/1.1 500 Internal Server Error\r\nContent-Type: '
+                         'text/plain\r\n\r\n%s' % e).encode())
+        t.bitir()
+        return True
 
     def _ekran_kapat(self):
         if self._ekran is not None:
