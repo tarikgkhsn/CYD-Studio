@@ -146,7 +146,10 @@ açıldı')` hesabına bildirim (tarayıcı/telefon, istersen e-posta; projeden 
 (düzenleyicide ⚙ Ayarlar) ve sitede form olur, kaydedilen değer varsayılanın
 üstüne yazılır (`/ayarlar.json`). Bulut kapalıyken bildir/kaydet hiçbir şey
 tutmaz. Hata verip duran proje de bildirir (Ayarlar → Cihaz → Proje durunca
-bildir).
+bildir). `cyd.olcum('Mutfak OLED', 'sicaklik')` aynı hesaptaki başka bir kartın
+son ölçümü (dakikada bir gelir, ilk başta `None`, en çok 8). Zamanlayıcı,
+kurallar ve RAM uyarısı sitede çalışır, kart RAM'i harcamaz. Çalıştır'a
+basınca panel kodu tarayıp GPIO çakışmasını ve tahmini RAM'i sorar.
 
 **Home Assistant.** Ayarlar → Home Assistant: evdeki MQTT broker'ının
 adresi. Kart MQTT discovery ile görünür: her proje bir anahtar, her

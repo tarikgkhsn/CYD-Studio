@@ -148,7 +148,11 @@ e-mail if you like; at most once every 10 s per project);
 becomes a form on the panel (⚙ Settings in the editor) and the site; saved
 values override the defaults (`/ayarlar.json`). With the cloud off,
 bildir/kaydet keep nothing. A project that stops with an error notifies too
-(Settings → Device → Notify when a project stops).
+(Settings → Device → Notify when a project stops). `cyd.olcum('Kitchen OLED',
+'temperature')` reads another board's latest measurement on the same account
+(arrives every minute, `None` at first, at most 8). Schedules, rules and the
+RAM warning run on the site and cost no board RAM. On Run, the panel scans the
+code for GPIO conflicts and an estimated RAM need and asks.
 
 **Home Assistant.** Settings → Home Assistant: the address of the MQTT broker
 at home. The board shows up through MQTT discovery: every project a switch,

@@ -132,6 +132,7 @@ Kurallar:
 | `cyd.bildir(metin)` | Hesabına bildirim: tarayıcı (telefonda da) ya da e-posta; kart Cihazlarım'a bağlıyken |
 | `cyd.kaydet(ad, deger)` | Ölçüm: dakikalık özet sitede grafik (30 gün), Home Assistant'ta sensör |
 | `cyd.ayarlar({...})` | Proje ayarları panelde ve sitede form olur, kod açmadan değişir |
+| `cyd.olcum(kart, ad)` | Aynı hesaptaki başka bir kartın son `cyd.kaydet` değeri (dakikada bir) |
 | `cyd.dram()` · `cyd.wifi()` | Boş dahili DRAM / bağlı WiFi arayüzü |
 | `cyd.mount_sd()` | SD kartı `/sd` altına bağla (yalnız CYD) |
 | `cyd.D0` … `cyd.D8`, `cyd.A0` | NodeMCU pin etiketleri |

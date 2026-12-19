@@ -110,6 +110,18 @@ def kabuk_kapat(m):
             pass
     for ad in ('kabuk', 'atolye', 'logo_veri'):
         sys.modules.pop(ad, None)
+    # Ekran ve dokunmatik suruculeri kabuk icin olusmustu: ekrani bir proje
+    # kullanmiyorsa onlar da gitsin (~2,7 KB; bir proje cyd.display() deyince
+    # yeniden olusur). Olculdu, 19 Ara 2026: kapali acilis 53,3 KB, canli
+    # acinca 44,3, kapatinca 45,1 -> kesme sokulup surucu birakilinca 52,0.
+    try:
+        import cyd
+        import runtime
+        if not getattr(cyd, '_ekran_proje', None) and not runtime.display_owner():
+            cyd._display = None
+            cyd._touch = None
+    except Exception:
+        pass
     gc.collect()
 
 

@@ -135,6 +135,7 @@ Rules:
 | `cyd.bildir(text)` | Notification to your account: browser (phone too) or e-mail, when the board is linked to My devices |
 | `cyd.kaydet(name, value)` | Measurement: per-minute summary charted on the site (30 days), a sensor in Home Assistant |
 | `cyd.ayarlar({...})` | Project settings edited as a form on the panel and the site, no code changes |
+| `cyd.olcum(board, name)` | Another board's latest `cyd.kaydet` value (same account, per minute) |
 | `cyd.dram()` · `cyd.wifi()` | Free internal DRAM / connected WiFi interface |
 | `cyd.mount_sd()` | Mount the SD card at `/sd` (CYD only) |
 | `cyd.D0` … `cyd.D8`, `cyd.A0` | NodeMCU pin labels |

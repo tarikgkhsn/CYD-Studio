@@ -1584,6 +1584,16 @@ class Kabuk:
         """Kabuk kapaniyor: tamponlari birak, ekrana kisa bir not yaz."""
         global _ibuf
         _ibuf = None
+        # BOOT kesmesi kabugun bagli metodunu tutuyordu: pin -> metot -> Kabuk
+        # nesnesi -> butun durumu. Kesme sokulmezse kapanan kabuk hic
+        # toplanmiyordu (olculdu: kapatinca 0 KB donuyordu, acilista 8,4 KB).
+        p = getattr(self, '_ev_pin', None)
+        if p is not None:
+            try:
+                p.irq(handler=None)
+            except Exception:
+                pass
+            self._ev_pin = None
         self.dugmeler = []
         self.liste = []
         self.at = None

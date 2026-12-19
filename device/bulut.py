@@ -439,6 +439,12 @@ class Bulut:
         self._bekle = 5000
         self._son_durum = ''
         self._yaz('bagli')
+        try:
+            import runtime
+            if runtime._paylasilan_proje:
+                runtime._abone_degisti[0] = True   # yeniden baglaninca abonelikler tazelensin
+        except Exception:
+            pass
         self._durum_yolla(True)
 
     def _kapat(self):
@@ -535,6 +541,13 @@ class Bulut:
                 if not isinstance(a, dict):
                     raise ValueError('ayar yok')
                 c['kaydedilen'], c['yeniden'] = server.ayar_uygula(a, m, True)
+            elif op == 'deger':
+                # cyd.olcum: dinlenen bir olcumun yeni degeri (cevap yollanmaz)
+                import runtime
+                kk = k.get('k', '')
+                if kk in runtime._paylasilan_proje:
+                    runtime._paylasilan[kk] = None if k.get('yok') else k.get('v')
+                return
             elif op == 'pay':
                 # proje ayarlari: kayitli degerler (varsayilanlari site kaynaktan okur)
                 import runtime
@@ -843,6 +856,12 @@ class Bulut:
         """cyd.bildir() kuyrugu her turda, cyd.kaydet() ozeti dakikada bir.
         Projeler sokete yazmaz; bu is parcacigi yazar."""
         import runtime
+        a = getattr(runtime, '_abone_degisti', None)
+        if a and a[0]:
+            a[0] = False
+            if not self.yayinla('abone', {'k': list(runtime._paylasilan_proje)}):
+                a[0] = True
+                return
         g = runtime._giden
         while g:
             tur, veri = g.pop(0)

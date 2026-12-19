@@ -347,6 +347,10 @@ class Job:
             import runtime
             runtime._rotalari_temizle(self.name)
             runtime._butonlari_temizle(self.name)   # kesmeler projeyle gitsin
+            try:
+                runtime._paylasim_temizle(self.name)  # cyd.olcum dinlemeleri
+            except AttributeError:
+                pass
             runtime._mqtt_temizle(self.name)        # MQTT baglantisi da
         except Exception:
             pass

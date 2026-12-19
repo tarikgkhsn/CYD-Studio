@@ -836,6 +836,43 @@ def _olcum_al():
     return d
 
 
+# Kartlar arasi: cyd.olcum('Mutfak OLED', 'sicaklik') ayni hesaptaki baska
+# bir kartin son olcumu. Sunucu dakikalik ozet gelince yollar (bulut.tik
+# isler); bulut kapaliyken hicbir sey tutulmaz, None doner.
+_paylasilan = {}       # 'Kart/olcum' -> son deger (None: henuz gelmedi)
+_paylasilan_proje = {}  # 'Kart/olcum' -> {projeler}: proje bitince birakilir
+_abone_degisti = [False]
+
+
+def olcum(kart, ad):
+    """Baska bir kartin son olcumu (kartin Cihazlarim'daki adi ve
+    cyd.kaydet adi). Ilk cagri dinlemeye baslar, deger gelene kadar None.
+    Dakikada bir tazelenir; kart basina en cok 8 olcum."""
+    if not _bulut_acik():
+        return None
+    k = '%s/%s' % (str(kart).strip()[:32], _olcum_adi(ad))
+    p = _paylasilan_proje.get(k)
+    if p is None:
+        if len(_paylasilan_proje) >= 8:
+            raise ValueError('en cok 8 olcum dinlenebilir')
+        p = _paylasilan_proje[k] = set()
+        _paylasilan.setdefault(k, None)
+        _abone_degisti[0] = True
+    p.add(job_name())
+    return _paylasilan.get(k)
+
+
+def _paylasim_temizle(proje):
+    """jobs: proje bitince yalniz onun dinledikleri birakilir."""
+    for k in list(_paylasilan_proje):
+        s = _paylasilan_proje[k]
+        s.discard(proje)
+        if not s:
+            del _paylasilan_proje[k]
+            _paylasilan.pop(k, None)
+            _abone_degisti[0] = True
+
+
 AYAR_DOSYA = '/ayarlar.json'
 
 

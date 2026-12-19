@@ -20,8 +20,8 @@ except ImportError:
 try:
     # cyd.bildir() telefona bildirim, cyd.kaydet() grafik/Home Assistant,
     # cyd.ayarlar() kodsuz proje ayari; eski gomulu cekirdekte yok
-    from runtime import bildir, kaydet, ayarlar
-    notify, record, options = bildir, kaydet, ayarlar
+    from runtime import bildir, kaydet, ayarlar, olcum
+    notify, record, options, reading = bildir, kaydet, ayarlar, olcum
 except ImportError:
     pass
 
