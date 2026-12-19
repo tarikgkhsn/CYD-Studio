@@ -95,6 +95,7 @@ source $HOME/esp-idf/export.sh >/dev/null
 rm -rf $ST && mkdir -p $ST/modules
 if [ "STOK_MU" != "1" ]; then
   for f in CEKIRDEK_LISTE; do cp $SRC/device/$f.py $ST/modules/; done
+  cp $SRC/device/main.py $ST/modules/cyd_main.py   # main.py gomulu: kartta tek satir kalir
   cp $SRC/boards/BOARD_ADI/*.py $ST/modules/
 fi
 rm -rf $BD && mkdir -p $BD

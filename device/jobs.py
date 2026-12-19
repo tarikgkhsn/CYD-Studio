@@ -490,10 +490,30 @@ class Job:
         self.kaynak = None
 
 
+def _halka_yap(satir, eski=None):
+    """Canli log icin Rust halka tamponu (firmware'de _halka varsa). Satir basina
+    80 bayt ayrilir, tek parca ve bir kez. Eski halkanin satirlari sira
+    numaralari korunarak tasinir. Yoksa None: liste yolu (eski firmware)."""
+    try:
+        import _halka
+    except ImportError:
+        return None
+    # 80 bayt/satir: 100 satirlik ayar 8 KB (eski liste 100 satirda ~12 KB
+    # tutuyordu, olculdu 20 Ara 2026); uzun satirlar azsa daha cok satir sigar.
+    h = _halka.Halka(max(1024, satir * 80))
+    if eski is not None:
+        rows, son = eski.oku(0)
+        h.sira_ata(son - len(rows))
+        for r in rows:
+            h.ekle(r[1], r[2])
+    return h
+
+
 class Manager:
     def __init__(self):
         self.jobs = {}
         self._log = []
+        self._halka = _halka_yap(MAX_LOG)
         self._seq = 0
         self._lock = kilit()
         self.panel = None          # Server kendini buraya kaydeder
@@ -649,12 +669,16 @@ class Manager:
 
     # ---------------------------------------------------------- logging
     def push(self, source, msg):
+        h = self._halka
         for line in str(msg).split('\n'):
             with self._lock:
-                self._seq += 1
-                self._log.append((self._seq, source, line))
-                if len(self._log) > MAX_LOG:
-                    del self._log[:len(self._log) - MAX_LOG]
+                if h is not None:
+                    self._seq = h.ekle(source, line)
+                else:
+                    self._seq += 1
+                    self._log.append((self._seq, source, line))
+                    if len(self._log) > MAX_LOG:
+                        del self._log[:len(self._log) - MAX_LOG]
             # Kalici kopya: RAM'deki log reset'te ucuyor, solo modda ise
             # panel hic acilmadigi icin kimse gormeden kayboluyordu.
             if KALICI_LOG:
@@ -671,6 +695,10 @@ class Manager:
         self.push('sistem', msg)
 
     def log_since(self, seq, source=None):
+        h = self._halka
+        if h is not None:
+            with self._lock:
+                return h.oku(seq, source)
         with self._lock:
             rows = [r for r in self._log if r[0] > seq]
             top = self._seq
@@ -681,6 +709,16 @@ class Manager:
     def clear_log(self):
         with self._lock:
             self._log = []
+            if self._halka is not None:
+                self._halka.temizle()
+
+    def log_boyutla(self, satir):
+        """Canli log satir sayisi degisti (panel ayari): halka yeni boyutta,
+        satirlar ve sira numaralari korunur."""
+        if self._halka is None:
+            return
+        with self._lock:
+            self._halka = _halka_yap(satir, self._halka)
 
     # ---------------------------------------------------------- control
     def running_jobs(self):

@@ -51,7 +51,8 @@ WITH_CONFIG = '--config' in sys.argv
 # on the board are removed. boot.py / main.py / index.html / docs.md stay.
 FROZEN = '--frozen' in sys.argv
 FROZEN_CORE = ['runtime.py', 'jobs.py', 'sysinfo.py', 'logstore.py',
-               'settings.py', 'netmgr.py', 'store.py', 'server.py']
+               'settings.py', 'netmgr.py', 'store.py', 'server.py', 'bulut.py',
+               'kokler.py', 'ha.py']
 
 BOARD_DIR = os.path.join(BOARDS, BOARD)
 if not os.path.isdir(BOARD_DIR):
@@ -127,6 +128,11 @@ def main():
         if name in frozen_names:
             continue
         local = os.path.join(DEV, name)
+        if FROZEN and name == 'main.py':
+            # ana kod firmware'de gomulu (cyd_main): kartta tek satir kalir
+            local = os.path.join(HERE, '__tek_satir_main.py')
+            with open(local, 'w') as f:
+                f.write('import cyd_main  # asil kod firmware icinde (cyd_main)\n')
         if not os.path.exists(local):
             print('  yok       %s (atlandi)' % name)
             continue

@@ -144,6 +144,10 @@ def _cihaz_uygula(a, m):
         import jobs
         if 'log_satir' in a:
             jobs.MAX_LOG = a['log_satir']
+            try:
+                m.log_boyutla(a['log_satir'])
+            except Exception:
+                pass
         if 'kalici_log' in a:
             if not a['kalici_log']:
                 try:

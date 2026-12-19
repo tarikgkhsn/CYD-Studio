@@ -30,7 +30,9 @@ KARTLAR = {
 }
 # dosya sisteminde kalanlar (cekirdek firmware'in icinde, dondurulmus)
 AYNEN = ['boot.py', 'main.py', 'index.html', 'docs.md', 'docs_en.md', 'usbkopru.py']
-NODEMCU_MAIN = 'import cyd_main  # asil kod firmware icinde (cyd_main)\n'
+# Ana kod firmware'de gomulu (cyd_main): main.py derlenip RAM'e alinmaz (~14 KB,
+# olculdu 20 Ara 2026). Kurtarma ayni: main.py'yi silmek/adini degistirmek yeter.
+TEK_SATIR_MAIN = 'import cyd_main  # asil kod firmware icinde (cyd_main)\n'
 
 
 def oku(yol):
@@ -57,8 +59,7 @@ def paket(kart):
         if not os.path.exists(yol):
             yol = os.path.join(DEV, ad)
         dosyalar[ad] = oku(yol)
-    if kart == 'nodemcu':
-        dosyalar['main.py'] = NODEMCU_MAIN
+    dosyalar['main.py'] = TEK_SATIR_MAIN
     ornek = {}
     sd = os.path.join(DEV, 'samples')
     for ad in sorted(os.listdir(sd)):

@@ -1,0 +1,18 @@
+[package]
+name = "cyd_halka"
+version = "0.1.0"
+edition = "2021"
+description = "CYD Studio: canli log icin sikistirilmis halka tampon (no_std, C ABI)"
+license = "MIT"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+
