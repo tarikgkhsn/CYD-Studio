@@ -562,7 +562,7 @@ except OSError as e:
 gc.collect()
 print(gc.mem_free())</code></pre></div>
 <div class="b"><div class="t">CYD Studio'da</div>
-<p>Panelin sistem kutusu iki cebi ayrı gösterir; projede <code>cyd.dram()</code> dahili RAM'i verir. BLE/HTTPS 33–45 KB <em>bitişik</em> dahili RAM ister → o projeler <b>S</b> modunda.</p>
+<p>Panelin sistem kutusu iki cebi ayrı gösterir; projede <code>cyd.dram()</code> dahili RAM'i verir. BLE ~33 KB <em>bitişik</em> dahili RAM ister → <b>S</b> modunda; HTTPS dinamik TLS tamponuyla ~5 KB, Normal'de çalışır.</p>
 <pre><code>SAYFA = """&lt;html&gt;...&lt;/html&gt;"""   <span class="c"># 3 KB string: tamam</span>
 veri = bytearray(20000)            <span class="c"># 20 KB: heap'ten, ölçüldü</span>
 foto = requests.get(url).content   <span class="c"># 200 KB: SIĞMAZ</span></code></pre>
@@ -1182,7 +1182,7 @@ except OSError as e:
 gc.collect()
 print(gc.mem_free())</code></pre></div>
 <div class="b"><div class="t">In CYD Studio</div>
-<p>The panel's system box shows both pockets; in a project <code>cyd.dram()</code> returns internal RAM. BLE/HTTPS need 33–45 KB of <em>contiguous</em> internal RAM → those projects run in <b>S</b>.</p>
+<p>The panel's system box shows both pockets; in a project <code>cyd.dram()</code> returns internal RAM. BLE needs ~33 KB of <em>contiguous</em> internal RAM → run it in <b>S</b>; HTTPS takes ~5 KB with dynamic TLS buffers and works in Normal.</p>
 <pre><code>PAGE = """&lt;html&gt;...&lt;/html&gt;"""    <span class="c"># 3 KB string: fine</span>
 data = bytearray(20000)            <span class="c"># 20 KB: from the heap, measured</span>
 photo = requests.get(url).content  <span class="c"># 200 KB: WON'T FIT</span></code></pre>

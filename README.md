@@ -51,7 +51,7 @@ build for every change.
   |---|---|---|
   | **N** Normal | asyncio task on a shared thread; `cyd.sleep` is rewritten to `await` on the fly | LEDs, sensors, small web pages; most projects |
   | **T** Thread | Its own thread (ESP32 only) | Display drawing, tight loops without sleep, heavy computation |
-  | **S** Solo | Panel shuts down, board reboots, one project gets all the RAM; RESET brings the panel back | BLE, HTTPS |
+  | **S** Solo | Panel shuts down, board reboots, one project gets all the RAM; RESET brings the panel back | BLE, very heavy work |
 
 - **Screen shell (CYD)**: the touch screen is a small OS desktop: app tiles
   (Projects, Tasks, Settings, Network, System, Log, Workshop, Sleep), search and
@@ -196,7 +196,8 @@ the RAM savings silently disappear. Always deploy to those boards with `--frozen
 
 ## Known limits
 
-- **No HTTPS or BLE in Normal mode** (not enough internal DRAM); both work in **Solo** mode.
+- **No BLE in Normal mode** (it needs ~33 KB of contiguous internal DRAM); use **Solo** mode.
+  HTTPS/TLS works in Normal mode with the panel up (dynamic TLS buffers, ~5 KB).
 - The ESP32 OLED board browns out when WiFi starts if it is powered from a PC
   USB port; it runs fine from an external **3.3 V** supply (240 MHz, full TX power).
 - The clone CH340 driver 3.9.2024.9 on Windows fails to open the port at

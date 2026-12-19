@@ -49,7 +49,7 @@ kartta 520 KB var); C/C++ ve .NET nanoFramework her değişiklikte PC'de derleme
   |---|---|---|
   | **N** Normal | Ortak iş parçacığında asyncio görevi; `cyd.sleep` otomatik `await`'e çevrilir | LED, sensör, küçük sayfa; çoğu proje |
   | **T** Thread | Kendi thread'i (yalnız ESP32) | Ekran çizen, sleep'siz sıkı döngü, ağır hesap |
-  | **S** Solo | Panel kapanır, kart yeniden başlar, tek proje tüm RAM'i alır; RESET panele döner | BLE, HTTPS |
+  | **S** Solo | Panel kapanır, kart yeniden başlar, tek proje tüm RAM'i alır; RESET panele döner | BLE, çok ağır işler |
 
 - **Ekran kabuğu (CYD)**: kartın dokunmatik ekranı küçük bir işletim sistemi
   masaüstü: uygulama kutucukları (Projeler, Görevler, Ayarlar, Ağ, Sistem,
@@ -191,7 +191,8 @@ kaybolur. Deploy araçlarını bu kartlarda hep `--frozen` ile çalıştır.
 
 ## Bilinen sınırlar
 
-- **Normal modda HTTPS ve BLE yok** (dahili DRAM yetmez); ikisi de **Solo** modda çalışır.
+- **Normal modda BLE yok** (~33 KB bitişik dahili DRAM ister); **Solo** modda çalışır.
+  HTTPS/TLS panel açıkken Normal modda çalışır (dinamik TLS tamponu, ~5 KB).
 - ESP32 OLED kartı PC USB'sinden beslenince WiFi açılırken brownout'a girer;
   harici **3,3 V** kaynakla sorunsuz (240 MHz, tam verici gücü).
 - Windows'ta klon CH340 sürücüsü 3.9.2024.9 portu 38400 ve üstü hızda açarken

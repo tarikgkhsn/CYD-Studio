@@ -510,7 +510,7 @@ dahiliRamTip:'Fiziksel havuz. BLE, HTTPS ve her proje thread\'i buradan yer. Pyt
 sdKart:'SD kart',islemci:'İşlemci',frekans:'Frekans',sicaklik:'Sıcaklık',calismaSuresi:'Çalışma süresi',
 sonAcilis:'Son açılış',ag:'Ağ',mod:'Mod',agAdi:'Ağ adı',sinyal:'Sinyal',yazilim:'Yazılım',depolama:'Depolama',
 calisan:'Çalışan',erisimNoktasi:'erişim noktası',wifiIstemci:'WiFi istemci',dahiliFlashKisa:'dahili flash',
-bleOk:'BLE ve HTTPS için yeterli',bleSolo:'BLE ~33 KB, TLS ~45 KB ister — <b>Solo</b> ile çalıştır',
+bleOk:'BLE ve HTTPS için yeterli',bleSolo:'HTTPS burada çalışır (~5 KB); BLE ~33 KB ister — <b>Solo</b> ile çalıştır',tlsAz:'HTTPS için bile az (~5 KB gerekir) — <b>Solo</b> ile çalıştır',
 takildi:' takıldı',zorlaResetle:'zorla resetle',
 ssid:'WiFi adı (SSID)',sifre:'Şifre',sifreNot:'(boş = değiştirme)',statikIp:'Statik IP',statikNot:'(boş bırakırsan DHCP)',
 maske:'Alt ağ maskesi',gecit:'Ağ geçidi',ekranAyari:'Ekran ayarı',kabukAyar:'Ekran kabuğu (açılış ekranı)',kabukNot:'Kartın dokunmatik ekranındaki masaüstü. Kapalıyken ekran projelere boş kalır, RAM\'i hemen geri döner. Yeniden başlatma gerekmez.',kabukAc:'Açık',kabukKapat:'Kapalı',kabukKayit:'Uygulandı: ekran kabuğu hemen açıldı/kapandı',
@@ -566,7 +566,7 @@ dahiliRamTip:'The physical pool. BLE, HTTPS and every project thread come from h
 sdKart:'SD card',islemci:'CPU',frekans:'Clock',sicaklik:'Temperature',calismaSuresi:'Uptime',
 sonAcilis:'Last reset',ag:'Network',mod:'Mode',agAdi:'SSID',sinyal:'Signal',yazilim:'Software',depolama:'Storage',
 calisan:'Running',erisimNoktasi:'access point',wifiIstemci:'WiFi client',dahiliFlashKisa:'internal flash',
-bleOk:'enough for BLE and HTTPS',bleSolo:'BLE needs ~33 KB, TLS ~45 KB — run with <b>Solo</b>',
+bleOk:'enough for BLE and HTTPS',bleSolo:'HTTPS works here (~5 KB); BLE needs ~33 KB — run with <b>Solo</b>',tlsAz:'too little even for HTTPS (~5 KB needed) — run with <b>Solo</b>',
 takildi:' stuck',zorlaResetle:'force reset',
 ssid:'WiFi name (SSID)',sifre:'Password',sifreNot:'(empty = keep)',statikIp:'Static IP',statikNot:'(empty = DHCP)',
 maske:'Netmask',gecit:'Gateway',ekranAyari:'Display setup',kabukAyar:'Screen shell (boot screen)',kabukNot:'The desktop on the board\'s touch screen. Off leaves the screen free for projects and gives its RAM back at once. No restart needed.',kabukAc:'On',kabukKapat:'Off',kabukKayit:'Applied: the screen shell opened/closed right away',
@@ -650,7 +650,7 @@ function status(){
       $('mIdf').textContent=fmt(y.idf.free)+' / '+fmt(y.idf.total);
       bar($('bIdf'),y.idf.used,y.idf.total);
       var kb=y.idf.free/1024;
-      $('idfNote').innerHTML=(kb>=40)?'<span class="g">'+t('bleOk')+'</span>':t('bleSolo');
+      $('idfNote').innerHTML=(kb>=40)?'<span class="g">'+t('bleOk')+'</span>':t(kb>=8?'bleSolo':'tlsAz');
     }else{$('idfBox').style.display='none'}
     if(y.sd){$('sdBox').style.display='';$('mSd').textContent=fmt(y.sd.used)+' / '+fmt(y.sd.total);
       bar($('bSd'),y.sd.used,y.sd.total)}else{$('sdBox').style.display='none'}
