@@ -17,6 +17,13 @@ try:
     from runtime import mqtt   # cyd.mqtt(); eski gomulu cekirdekte yok
 except ImportError:
     pass
+try:
+    # cyd.bildir() telefona bildirim, cyd.kaydet() grafik/Home Assistant,
+    # cyd.ayarlar() kodsuz proje ayari; eski gomulu cekirdekte yok
+    from runtime import bildir, kaydet, ayarlar
+    notify, record, options = bildir, kaydet, ayarlar
+except ImportError:
+    pass
 
 # Bu kartin sundugu ozellikler. Sistem her kartta AYNI sistem; farklar
 # veri olarak burada duruyor. Panel bu haritaya bakip desteklenmeyen
@@ -281,12 +288,28 @@ def mount_sd(path='/sd'):
     # baglaninca ekran 'SPI host already in use' veriyor, once ekran acilinca
     # SDCard ESP_ERR_INVALID_STATE. sdcard.py + SPI(2) ikisiyle birlikte
     # calisiyor.
+    # Kart bir islemin ortasinda resetlenirse (guc kesilmeden) SD kart SPI
+    # kipinde takili kalir ve ilk CMD0'a cevap vermez ('no SD card'). CS
+    # yuksekken bos saat darbeleri verip birkac kez denemek uyandiriyor
+    # (olculdu, 19 Ara 2026: ucuncu denemede acildi); tek deneme projeleri
+    # 'dahili flash'a dusuruyordu.
     spi = None
     try:
         import sdcard
+        import time
+        cs = Pin(SD_CS, Pin.OUT, value=1)
         spi = SPI(2, baudrate=1000000, polarity=0, phase=0,
                   sck=Pin(SD_SCK), mosi=Pin(SD_MOSI), miso=Pin(SD_MISO))
-        card = sdcard.SDCard(spi, Pin(SD_CS))
+        card = None
+        for i in range(4):
+            try:
+                card = sdcard.SDCard(spi, cs)
+                break
+            except OSError:
+                if i == 3:
+                    raise
+                spi.write(b'\xff' * 80)
+                time.sleep_ms(50)
         os.mount(card, path)
         spi.init(baudrate=20000000)
         return path

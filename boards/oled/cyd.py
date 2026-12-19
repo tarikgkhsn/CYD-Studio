@@ -19,6 +19,13 @@ try:
     from runtime import mqtt   # cyd.mqtt(); eski gomulu cekirdekte yok
 except ImportError:
     pass
+try:
+    # cyd.bildir() telefona bildirim, cyd.kaydet() grafik/Home Assistant,
+    # cyd.ayarlar() kodsuz proje ayari; eski gomulu cekirdekte yok
+    from runtime import bildir, kaydet, ayarlar
+    notify, record, options = bildir, kaydet, ayarlar
+except ImportError:
+    pass
 
 # Bu kartin sundugu ozellikler - panel ve cekirdek buna bakar.
 OZELLIKLER = {

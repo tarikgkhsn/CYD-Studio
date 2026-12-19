@@ -53,7 +53,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 CEKIRDEK = ['runtime', 'jobs', 'sysinfo', 'logstore', 'settings', 'netmgr',
-            'store', 'server', 'bulut', 'kokler']
+            'store', 'server', 'bulut', 'kokler', 'ha']
 # --board oled: the same frozen core and RAM diet for the ESP32 OLED board.
 # The C display driver (cmod/_ekran) is ILI9341-only, so only the CYD gets it.
 BOARD = sys.argv[sys.argv.index('--board') + 1] if '--board' in sys.argv else 'cyd'

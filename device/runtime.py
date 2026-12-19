@@ -5,6 +5,11 @@
 # CYD ile OLED kartinda ayni proje kodu calisir.
 import time
 
+# Acilis ani: runtime main.py'nin ilk importlarinda yuklenir ve hic bellekten
+# atilmaz; sysinfo ise bir proje calisirken ilk kez yuklenirse proje bitince
+# atiliyordu ve calisma suresi sifirlaniyordu (olculdu, 19 Ara 2026).
+ACILIS_MS = time.ticks_ms()
+
 # ---------------------------------------------------------- kart yetenekleri
 # Ayni cekirdek ESP32'de de ESP8266'da da calissin diye, ne oldugunu
 # varsaymak yerine OLCUYORUZ. ESP8266'da _thread yoktur: orada projeler
@@ -708,3 +713,186 @@ def _mqtt_temizle(proje):
         except Exception:
             pass
         m._c = None
+
+
+# ------------------------------------------------ bildirim, olcum, proje ayari
+# cyd.bildir() telefona/e-postaya bildirim, cyd.kaydet() sitede grafik ve Home
+# Assistant'ta sensor, cyd.ayarlar() kodsuz degistirilen proje ayarlari.
+# Ilke: kapali ozellik RAM tutmaz. Bulut da Home Assistant da kapaliysa
+# bildir/kaydet hicbir sey saklamadan False doner. Gonderimi projenin is
+# parcacigi YAPMAZ (ayni sokete iki is parcacigi yazmasin): kucuk bir kuyruga
+# girer, bulut.tik() / ha.tik() kendi turunda gonderir.
+_giden = []            # [(tur, dict)] - bulut gonderir; en cok 6
+_bildir_son = {}       # proje -> ticks_ms (hiz siniri)
+_olcum = {}            # ad -> [toplam, adet, en_az, en_cok, son] (dakikalik ozet)
+_olcum_yeni = {}       # ad -> son deger (Home Assistant hemen yollar)
+_OLCUM_EN_COK = 16
+
+
+def _bulut_acik():
+    import sys
+    b = sys.modules.get('bulut')
+    return b is not None and getattr(b, '_tek', None) is not None
+
+
+def _ha_acik():
+    import sys
+    h = sys.modules.get('ha')
+    return h is not None and getattr(h, '_tek', None) is not None
+
+
+def _kuyruga(tur, veri):
+    if len(_giden) >= 6:
+        _giden.pop(0)                 # en eskisini at: kuyruk sinirsiz buyumesin
+    _giden.append((tur, veri))
+
+
+def bildir(metin, baslik=None):
+    """Hesabina bildirim yolla (tarayici bildirimi / e-posta, sitedeki ayara
+    gore). Ayni projeden en cok 10 saniyede bir; uzun metin kisaltilir.
+    Bulut bagli degilse False doner (bildirim saklanmaz)."""
+    proje = job_name()
+    metin = str(metin)[:200]
+    print('[bildirim]', metin)        # projenin loguna da duser
+    if not _bulut_acik():
+        return False
+    simdi = time.ticks_ms()
+    son = _bildir_son.get(proje)
+    if son is not None and time.ticks_diff(simdi, son) < 10000:
+        return False
+    _bildir_son[proje] = simdi
+    d = {'p': proje, 'm': metin}
+    if baslik:
+        d['b'] = str(baslik)[:60]
+    _kuyruga('bildir', d)
+    return True
+
+
+def _sistem_bildir(metin, proje=''):
+    """Sistemden bildirim (proje coktu): hiz siniri ayni."""
+    if not _bulut_acik():
+        return False
+    simdi = time.ticks_ms()
+    son = _bildir_son.get('#' + proje)
+    if son is not None and time.ticks_diff(simdi, son) < 60000:
+        return False
+    _bildir_son['#' + proje] = simdi
+    _kuyruga('bildir', {'p': proje, 'm': str(metin)[:200], 's': 1})
+    return True
+
+
+def _olcum_adi(ad):
+    ad = str(ad).strip().lower()
+    out = ''
+    for c in ad:
+        out += c if ('a' <= c <= 'z' or '0' <= c <= '9' or c == '_') else '_'
+    return out[:24]
+
+
+def kaydet(ad, deger):
+    """Bir olcumu kaydet: sitede grafik (dakikalik ortalama/en az/en cok),
+    Home Assistant aciksa orada sensor. Ad: harf, rakam, _ (en cok 24),
+    kartta en cok 16 farkli ad. Ikisi de kapaliysa hicbir sey tutulmaz."""
+    bulut = _bulut_acik()
+    ha = _ha_acik()
+    if not (bulut or ha):
+        return False
+    ad = _olcum_adi(ad)
+    try:
+        v = float(deger)
+    except (TypeError, ValueError):
+        return False
+    if not ad or v != v:              # bos ad ya da NaN
+        return False
+    if bulut:
+        o = _olcum.get(ad)
+        if o is None:
+            if len(_olcum) >= _OLCUM_EN_COK:
+                return False
+            _olcum[ad] = [v, 1, v, v, v]
+        else:
+            o[0] += v
+            o[1] += 1
+            if v < o[2]:
+                o[2] = v
+            if v > o[3]:
+                o[3] = v
+            o[4] = v
+    if ha:
+        if ad in _olcum_yeni or len(_olcum_yeni) < _OLCUM_EN_COK:
+            _olcum_yeni[ad] = v
+    return True
+
+
+def _olcum_al():
+    """bulut.tik() dakikada bir: ozetleri al ve sifirla."""
+    global _olcum
+    if not _olcum:
+        return None
+    d = {}
+    for ad, o in _olcum.items():
+        d[ad] = [round(o[0] / o[1], 4), round(o[2], 4), round(o[3], 4), round(o[4], 4), o[1]]
+    _olcum = {}
+    return d
+
+
+AYAR_DOSYA = '/ayarlar.json'
+
+
+def _ayar_oku():
+    try:
+        import json
+        with open(AYAR_DOSYA) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def ayarlar(varsayilan):
+    """Projenin degistirilebilir ayarlari. Panelde ve sitede kod acmadan
+    duzenlenir; kaydedilen degerler varsayilanin ustune yazilir:
+
+        A = cyd.ayarlar({'esik': 25, 'renk': ['kirmizi', 'yesil'], 'sesli': True})
+        if sicaklik > A['esik']: ...
+
+    Liste verilirse secenektir: ilk eleman varsayilan, donen deger secilen."""
+    out = {}
+    for k, v in varsayilan.items():
+        out[k] = v[0] if isinstance(v, (list, tuple)) and v else v
+    kayit = _ayar_oku().get(job_name(), {})
+    for k, v in kayit.items():
+        if k not in out:
+            continue
+        d = varsayilan[k]
+        try:
+            if isinstance(d, bool):
+                out[k] = bool(v)
+            elif isinstance(d, int):
+                out[k] = int(v)
+            elif isinstance(d, float):
+                out[k] = float(v)
+            elif isinstance(d, (list, tuple)):
+                if v in d:
+                    out[k] = v
+            else:
+                out[k] = str(v)
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def ayar_kaydet(proje, degerler):
+    """Panel / bulut: bir projenin ayarlarini yaz (None: sil)."""
+    import json
+    t = _ayar_oku()
+    if degerler:
+        t[proje] = degerler
+    else:
+        t.pop(proje, None)
+    with open(AYAR_DOSYA, 'w') as f:
+        json.dump(t, f)
+    return t.get(proje, {})
+
+
+def ayar_proje(proje):
+    return _ayar_oku().get(proje, {})

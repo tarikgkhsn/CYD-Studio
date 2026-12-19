@@ -162,12 +162,22 @@ def _satir_geldi(srv, satir):
         _isle(srv, bytes(satir))
 
 
+_dur = False
+
+
+def durdur():
+    """main.py durunca (Ctrl-C ya da hata): is parcacigi en gec 100 ms icinde
+    biter ve stdin'i REPL'e birakir."""
+    global _dur
+    _dur = True
+
+
 def _dongu(srv):
     p = select.poll()
     p.register(sys.stdin, select.POLLIN)
     oku = sys.stdin.buffer.read
     satir = bytearray()
-    while True:
+    while not _dur:
         if not p.poll(100):
             continue
         c = oku(1)

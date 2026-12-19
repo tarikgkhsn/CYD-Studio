@@ -42,6 +42,14 @@ build for every change.
 
 ## Features
 
+- **Install from the browser** ([cyd.nuvaka.com/install](https://cyd.nuvaka.com/install/), Chrome/Edge):
+  plug the board in over USB; anything on it is backed up to your computer
+  first, then the firmware, WiFi settings and examples are written and the
+  board links itself to your account. *Update* keeps projects and settings.
+- **Notifications, charts, Home Assistant**: `cyd.bildir()` to your phone,
+  `cyd.kaydet()` charts on the site, MQTT discovery for Home Assistant
+  (every project a switch, every measurement a sensor; ~5 KB RAM when on).
+
 - **Web panel**: file list, editor, live console, persistent log, settings
   (WiFi / static IP / hostname / display rotation / storage), TR/EN interface,
   shortcuts (`Ctrl+S`, `Ctrl+Enter`, `/`, `Esc`).
@@ -124,6 +132,9 @@ Rules:
 | `cyd.buton(pin, fn=None)` | Interrupt-driven button: `.basildi()`, `.sayac`, `.basili()` |
 | `cyd.rota(path, fn)` · `cyd.rota_sil()` | The project's own web page |
 | `cyd.mqtt(server, ...)` | MQTT over TLS: `.publish(topic, value)`, `.subscribe(topic, fn)` (also `yayinla` / `dinle`); no separate import, closed when the project stops |
+| `cyd.bildir(text)` | Notification to your account: browser (phone too) or e-mail, when the board is linked to My devices |
+| `cyd.kaydet(name, value)` | Measurement: per-minute summary charted on the site (30 days), a sensor in Home Assistant |
+| `cyd.ayarlar({...})` | Project settings edited as a form on the panel and the site, no code changes |
 | `cyd.dram()` · `cyd.wifi()` | Free internal DRAM / connected WiFi interface |
 | `cyd.mount_sd()` | Mount the SD card at `/sd` (CYD only) |
 | `cyd.D0` … `cyd.D8`, `cyd.A0` | NodeMCU pin labels |

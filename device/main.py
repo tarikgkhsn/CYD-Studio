@@ -261,6 +261,29 @@ def _bt_birak(mgr, settings):
         mgr.system('bluetooth RAM birakilamadi: %s' % e)
 
 
+def _kurulum_kodu(mgr, settings):
+    """Tarayicidan kurulum (cyd.nuvaka.com/install) config.json'a 8 haneli
+    esleme kodunu 'bulut_kod' olarak birakir: ilk acilista WiFi gelince kart
+    hesaba kendisi baglanir. Kod tek kullanimlik (10 dk); basarili da olsa
+    olmasa da silinir, bir sonraki acilis tekrar denemez."""
+    kod = settings.get('bulut_kod', '')
+    if not kod:
+        return
+    if not settings.get('bulut_id', ''):
+        try:
+            import netmgr
+            for _ in range(5):                # TLS sertifikasi saate bakar
+                if netmgr.saat_ayarla(sessiz=True):
+                    break
+                time.sleep(2)
+            import bulut
+            bulut.esle(kod)
+            mgr.push('bulut', 'kart hesaba baglandi (kurulum kodu)')
+        except Exception as e:
+            mgr.push('bulut', '!!! kurulum kodu ile esleme olmadi: %s' % e)
+    settings.save(bulut_kod='')
+
+
 def _bulut_baslat(srv, mgr, mode):
     """Cihazlarim / uzaktan kontrol. Ayar kapaliysa ya da kart eslenmemisse
     bulut modulu HIC import edilmez (RAM sifir). Acikken bos tur kancasinda
@@ -269,6 +292,7 @@ def _bulut_baslat(srv, mgr, mode):
         return
     try:
         import settings
+        _kurulum_kodu(mgr, settings)
         if not (settings.get('bulut', False) and settings.get('bulut_id', '')):
             return
         import bulut
@@ -283,6 +307,30 @@ def _bulut_baslat(srv, mgr, mode):
         b = bulut._tek
         if b is not None:
             b.tik()
+        if asil is not None:
+            asil()
+    srv.bosta = bosta
+
+
+def _ha_baslat(srv, mgr, mode):
+    """Home Assistant (yerel MQTT, discovery). Kanca her zaman takilir ama
+    ha modulunu import ETMEZ: yalniz yuklenmisse (ayar acik) tik() cagrilir.
+    Panelden canli acilip kapanabilsin diye (server.py /api/ha)."""
+    if mode != 'sta' or not hasattr(srv, 'bosta'):
+        return
+    try:
+        import settings
+        if settings.get('ha', False) and settings.get('ha_sunucu', ''):
+            import ha
+            ha.baslat(mgr)
+    except Exception as e:
+        mgr.push('ha', '!!! baslatilamadi: %s' % e)
+    asil = srv.bosta
+
+    def bosta():
+        h = sys.modules.get('ha')
+        if h is not None and h._tek is not None:
+            h._tek.tik()
         if asil is not None:
             asil()
     srv.bosta = bosta
@@ -560,6 +608,7 @@ def _boot():
     _bilgi_tazele(srv, mgr, settings, ip, mode)
     _ag_bekcisi(srv)
     _bulut_baslat(srv, mgr, mode)
+    _ha_baslat(srv, mgr, mode)
     _saglam_say(srv)
     # Thread'siz kartta projeler sunucuyla ayni is parcaciginda kosar;
     # cyd.sleep() bu pompayla sunucuya tur verir. Thread'li kartta gereksiz.
@@ -690,8 +739,24 @@ def _kabuk_baslat(srv, mgr, guvenli=None):
         print('kabuk is parcacigi acilamadi:', e)
 
 
+def _usb_kopru_durdur():
+    # USB koprusunun is parcacigi sys.stdin'i okur: main.py Ctrl-C ile durunca
+    # calismaya devam ederse REPL'e giden baytlari yutar (mpremote ve
+    # tarayicidan kurulum ham REPL'e giremiyordu, 19 Ara 2026).
+    m = sys.modules.get('usbkopru')
+    if m is not None and hasattr(m, 'durdur'):
+        try:
+            m.durdur()
+        except Exception:
+            pass
+
+
 try:
     _boot()
+except KeyboardInterrupt:
+    _usb_kopru_durdur()
+    raise
 except Exception as e:
+    _usb_kopru_durdur()
     sys.print_exception(e)
     print('\n!!! main.py durdu - REPL kullanilabilir')

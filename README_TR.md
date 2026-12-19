@@ -40,6 +40,14 @@ kartta 520 KB var); C/C++ ve .NET nanoFramework her değişiklikte PC'de derleme
 
 ## Özellikler
 
+- **Tarayıcıdan kurulum** ([cyd.nuvaka.com/tr/kurulum](https://cyd.nuvaka.com/tr/kurulum/), Chrome/Edge):
+  kartı USB ile tak; kartta ne varsa önce bilgisayarına yedeklenir, sonra
+  firmware, WiFi ayarı ve örnekler yazılır, kart hesabına kendisi bağlanır.
+  *Güncelle* projelere ve ayarlara dokunmaz.
+- **Bildirim, grafik, Home Assistant**: `cyd.bildir()` telefona,
+  `cyd.kaydet()` sitede grafik, Home Assistant için MQTT discovery (her proje
+  bir anahtar, her ölçüm bir sensör; açıkken ~5 KB RAM).
+
 - **Tarayıcı paneli**: dosya listesi, editör, canlı konsol, kayıtlı log, ayarlar
   (WiFi / statik IP / hostname / ekran yönü / depolama), TR/EN arayüz,
   kısayollar (`Ctrl+S`, `Ctrl+Enter`, `/`, `Esc`).
@@ -121,6 +129,9 @@ Kurallar:
 | `cyd.buton(pin, fn=None)` | Kesme tabanlı buton: `.basildi()`, `.sayac`, `.basili()` |
 | `cyd.rota(yol, fn)` · `cyd.rota_sil()` | Projenin web sayfası |
 | `cyd.mqtt(sunucu, ...)` | MQTT (TLS'li): `.yayinla(konu, deger)`, `.dinle(konu, fn)`; ayrı import yok, proje durunca kapanır |
+| `cyd.bildir(metin)` | Hesabına bildirim: tarayıcı (telefonda da) ya da e-posta; kart Cihazlarım'a bağlıyken |
+| `cyd.kaydet(ad, deger)` | Ölçüm: dakikalık özet sitede grafik (30 gün), Home Assistant'ta sensör |
+| `cyd.ayarlar({...})` | Proje ayarları panelde ve sitede form olur, kod açmadan değişir |
 | `cyd.dram()` · `cyd.wifi()` | Boş dahili DRAM / bağlı WiFi arayüzü |
 | `cyd.mount_sd()` | SD kartı `/sd` altına bağla (yalnız CYD) |
 | `cyd.D0` … `cyd.D8`, `cyd.A0` | NodeMCU pin etiketleri |

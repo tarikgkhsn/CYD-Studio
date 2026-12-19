@@ -238,6 +238,7 @@ class Bulut:
         self._http = None             # site uzerinden panel: parca parca gelen govde (n, bytearray)
         self._ekran_bitis = 0
         self._saat_bekle = 0
+        self._olcum_zaman = time.ticks_ms()
         self.not_ = ''
 
     def _saat_var(self, simdi):
@@ -534,6 +535,21 @@ class Bulut:
                 if not isinstance(a, dict):
                     raise ValueError('ayar yok')
                 c['kaydedilen'], c['yeniden'] = server.ayar_uygula(a, m, True)
+            elif op == 'pay':
+                # proje ayarlari: kayitli degerler (varsayilanlari site kaynaktan okur)
+                import runtime
+                import store
+                c['ayar'] = runtime.ayar_proje(store.safe(k.get('ad', '')))
+            elif op == 'pay_yaz':
+                import runtime
+                import store
+                d = k.get('d')
+                if d is not None and not isinstance(d, dict):
+                    raise ValueError('ayar sozluk olmali')
+                ad = store.safe(k.get('ad', ''))
+                c['ayar'] = runtime.ayar_kaydet(ad, d)
+                j = m.jobs.get(ad)
+                c['calisiyor'] = bool(j and j.running)
             elif op in ('oku', 'yaz', 'sil', 'ad', 'var'):
                 self._dosya(op, k, c)
             elif op == 'ekran':
@@ -722,8 +738,16 @@ class Bulut:
 
     def _durum(self):
         import sys
+        # Toplamadan olcmek siteye cop yuzunden dalgali (12-35 KB) RAM
+        # gosteriyordu; 15 sn'de bir toplamak birkac ms.
+        gc.collect()
+        try:
+            import sysinfo
+            sure = time.ticks_diff(time.ticks_ms(), sysinfo._BOOT_MS) // 1000
+        except Exception:
+            sure = time.ticks_ms() // 1000
         d = {'cevrimici': True, 'surum': SURUM, 'kart': _kart(),
-             'ram': gc.mem_free(), 'calisma': time.ticks_ms() // 1000,
+             'ram': gc.mem_free(), 'calisma': sure,
              'calisan': [j.name for j in self.mgr.running_jobs()][:10],
              'fw': sys.version.split(';')[-1].strip()[:40]}
         try:
@@ -807,12 +831,28 @@ class Bulut:
                 self._log_yolla(simdi)
             if self._ekran is not None:
                 self._ekran_tik(simdi)
+            self._kuyruk_yolla(simdi)
             if time.ticks_diff(simdi, self._durum_zaman) > 15000:
                 self._durum_yolla()
         except Exception as e:
             if self.s is not None:
                 self._kop(e)
 
+
+    def _kuyruk_yolla(self, simdi):
+        """cyd.bildir() kuyrugu her turda, cyd.kaydet() ozeti dakikada bir.
+        Projeler sokete yazmaz; bu is parcacigi yazar."""
+        import runtime
+        g = runtime._giden
+        while g:
+            tur, veri = g.pop(0)
+            if not self.yayinla(tur, veri):
+                return
+        if time.ticks_diff(simdi, self._olcum_zaman) >= 60000:
+            self._olcum_zaman = simdi
+            d = runtime._olcum_al()
+            if d:
+                self.yayinla('veri', {'d': d})
 
     def durdur(self):
         """Bulutu kapat (ayar kapatildi ya da cihaz unutuldu)."""

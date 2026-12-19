@@ -6,7 +6,10 @@ import time
 import machine
 import network
 
-_BOOT_MS = time.ticks_ms()
+try:
+    from runtime import ACILIS_MS as _BOOT_MS   # modul yeniden yuklense de dogru
+except ImportError:
+    _BOOT_MS = time.ticks_ms()
 
 # machine.*_RESET sabitleri (ESP32): 1 PWRON, 2 HARD (dugme, machine.reset,
 # panic), 3 WDT, 4 DEEPSLEEP, 5 SOFT. Eski tablo 3'u "yazilim" saniyordu.

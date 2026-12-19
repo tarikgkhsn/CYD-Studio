@@ -30,6 +30,12 @@ import logstore
 from runtime import HAS_THREADS, kilit, yetenekler, _thread, _tid
 import runtime as _rt
 
+# Proje bitince bellekten ATILMAYAN moduller (kanca ve arka plan isleri tutar).
+_SISTEM = ('ha', 'bulut', 'kokler', 'sysinfo', 'umqtt', 'umqtt.simple',
+           'umqtt.robust', 'ekran_izle', 'ekran_oku', 'kabuk', 'atolye',
+           'logo_veri', 'ntptime', 'netmgr', 'settings', 'store', 'logstore',
+           'server', 'usbkopru')
+
 # ESP8266'da yigin 35 KB: 250 satirlik halka tampon tek basina yigini yer.
 # Kalici log zaten dosyada durdugu icin RAM'deki kopya kucuk olabilir.
 # Canli log halkasi RAM'de durur ve her satir ayri kucuk bir string: 250
@@ -331,7 +337,10 @@ class Job:
             cyd._unregister_stop()
         except Exception:
             pass
-        for m in [m for m in sys.modules if m not in onceki]:
+        # Projenin yukledigi moduller onunla gider; sistem modulleri kalir (proje
+        # calisirken ilk kez yuklenmis olsalar bile): Home Assistant panelden
+        # acilinca 'ha' proje bitince atiliyor, baglanti sessizce oluyordu.
+        for m in [m for m in sys.modules if m not in onceki and m not in _SISTEM]:
             sys.modules.pop(m, None)
         # Projenin ana sunucuya kaydettigi rotalar onunla birlikte gitsin
         try:
@@ -355,6 +364,15 @@ class Job:
         self.error = buf.getvalue()
         self.mgr.push(self.name, '!!! HATA')
         self.mgr.push(self.name, self.error)
+        # Bulut bagliysa hesaba "proje coktu" bildirimi (ayar: bildir_coku,
+        # varsayilan acik; ayni proje icin dakikada en cok bir).
+        try:
+            import settings
+            if settings.get('bildir_coku', True):
+                son = self.error.strip().split('\n')[-1]
+                _rt._sistem_bildir('%s durdu: %s' % (self.name, son), self.name)
+        except Exception:
+            pass
 
     # -- thread body
     def _run(self):

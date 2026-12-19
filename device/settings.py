@@ -46,6 +46,15 @@ DEFAULTS = {
     'bulut_id': '',
     'bulut_anahtar': '',
     'bulut_ws': '',
+    # proje hata verip durunca hesaba bildirim (bulut bagliyken)
+    'bildir_coku': True,
+    # Home Assistant (yerel MQTT broker'i, MQTT discovery). Kapaliyken ha
+    # modulu hic yuklenmez.
+    'ha': False,
+    'ha_sunucu': '',
+    'ha_port': 1883,
+    'ha_kullanici': '',
+    'ha_sifre': '',
     # static addressing - leave 'ip' empty to fall back to DHCP
     'ip': '',
     'netmask': '255.255.255.0',

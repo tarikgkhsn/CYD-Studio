@@ -78,6 +78,8 @@ _CIHAZ = {
     # Bluetooth: kapaliyken acilista ~38 KB dahili RAM geri alinir (main.py
     # _bt_birak); acmak/kapatmak yeniden baslatma ister.
     'ble': (False, (True, False)),
+    # proje hata verip durunca hesaba bildirim (bulut bagliyken)
+    'bildir_coku': (True, (True, False)),
 }
 
 
@@ -669,6 +671,61 @@ class Server:
             except Exception as e:
                 return self._err(conn, e, '404 Not Found')
             return self._send_file(conn, p, 'text/plain; charset=utf-8')
+
+        if path == '/api/ha':
+            # Home Assistant: GET durum; POST {ha, sunucu, port, kullanici,
+            # sifre} kaydeder ve canli acar/kapatir. Sifre geri okunmaz.
+            try:
+                import sys
+                if method == 'POST':
+                    d = json.loads(body)
+                    a = {}
+                    if 'sunucu' in d:
+                        a['ha_sunucu'] = str(d['sunucu'])[:64].strip()
+                    if 'port' in d:
+                        a['ha_port'] = max(1, min(65535, int(d['port'])))
+                    if 'kullanici' in d:
+                        a['ha_kullanici'] = str(d['kullanici'])[:64]
+                    if d.get('sifre') is not None:
+                        a['ha_sifre'] = str(d['sifre'])[:64]
+                    if 'ha' in d:
+                        a['ha'] = bool(d['ha'])
+                    settings.save(**a)
+                    h = sys.modules.get('ha')
+                    if h is not None and h._tek is not None:
+                        h._tek.durdur()          # ayar degisti: yeniden baglan
+                    if settings.get('ha', False) and settings.get('ha_sunucu', ''):
+                        gc.collect()
+                        import ha
+                        ha.baslat(m)
+                h = sys.modules.get('ha')
+                if h is not None:
+                    return self._ok(conn, **h.durumu())
+                return self._ok(conn, acik=bool(settings.get('ha', False)),
+                                sunucu=settings.get('ha_sunucu', ''),
+                                port=settings.get('ha_port', 1883),
+                                kullanici=settings.get('ha_kullanici', ''),
+                                sifre_var=bool(settings.get('ha_sifre', '')),
+                                bagli=False, **{'not': ''})
+            except Exception as e:
+                return self._err(conn, e)
+
+        if path == '/api/payar':
+            # Proje ayarlari (cyd.ayarlar): GET kayitli degerler, POST yaz
+            # (bos govde ya da {} : sil, varsayilana don).
+            try:
+                import runtime
+                name = store.safe(q.get('name', ''))
+                if method == 'POST':
+                    d = json.loads(body) if body else None
+                    if d is not None and not isinstance(d, dict):
+                        raise ValueError('ayar sozluk olmali')
+                    a = runtime.ayar_kaydet(name, d)
+                    j = m.jobs.get(name)
+                    return self._ok(conn, ayar=a, calisiyor=bool(j and j.running))
+                return self._ok(conn, ayar=runtime.ayar_proje(name))
+            except Exception as e:
+                return self._err(conn, e)
 
         if path == '/api/save' and method == 'POST':
             try:

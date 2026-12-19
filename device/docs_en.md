@@ -139,6 +139,21 @@ a list (next one on failure). Closed when the project stops. Connection
 messages go to the project's log (`[mqtt] ...`). Without `ca=` the link is
 encrypted but the server identity is not checked. Empty server → `config.json`:
 `mqtt_sunucu`, `mqtt_port`, `mqtt_kullanici`, `mqtt_sifre`, `mqtt_tls`.
+
+**Notifications, measurements, settings.** With the board linked to My
+devices: `cyd.bildir('The door opened')` notifies your account (browser/phone,
+e-mail if you like; at most once every 10 s per project);
+`cyd.kaydet('temperature', t)` sends per-minute summaries charted on the site
+(30 days); `A = cyd.ayarlar({'limit': 25, 'colour': ['red', 'green']})`
+becomes a form on the panel (⚙ Settings in the editor) and the site; saved
+values override the defaults (`/ayarlar.json`). With the cloud off,
+bildir/kaydet keep nothing. A project that stops with an error notifies too
+(Settings → Device → Notify when a project stops).
+
+**Home Assistant.** Settings → Home Assistant: the address of the MQTT broker
+at home. The board shows up through MQTT discovery: every project a switch,
+every `cyd.kaydet` name a sensor, RAM/uptime/signal diagnostics. When off the
+module is not loaded; when on ~5 KB of RAM.
 Measured (CYD, panel + shell up): a TLS connection holds ~5 KB internal DRAM,
 handshake 1.5 s, 10 min without a drop, DRAM flat; came back on its own after
 a broker restart. Sample: `ornek_mqtt.py`.

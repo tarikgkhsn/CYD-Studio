@@ -138,6 +138,20 @@ yeniler; sunucu bir liste olabilir (biri düşerse sıradaki). Proje durunca
 kapanır. Bağlantı mesajları projenin logunda (`[mqtt] ...`). `ca=` verilmezse
 bağlantı şifreli ama sunucu kimliği doğrulanmaz. Sunucu boşsa `config.json`:
 `mqtt_sunucu`, `mqtt_port`, `mqtt_kullanici`, `mqtt_sifre`, `mqtt_tls`.
+
+**Bildirim, ölçüm, ayar.** Kart Cihazlarım'a bağlıyken: `cyd.bildir('Kapı
+açıldı')` hesabına bildirim (tarayıcı/telefon, istersen e-posta; projeden en
+çok 10 sn'de bir); `cyd.kaydet('sicaklik', t)` dakikalık özet, sitede grafik
+(30 gün); `A = cyd.ayarlar({'esik': 25, 'renk': ['kirmizi', 'yesil']})` panelde
+(düzenleyicide ⚙ Ayarlar) ve sitede form olur, kaydedilen değer varsayılanın
+üstüne yazılır (`/ayarlar.json`). Bulut kapalıyken bildir/kaydet hiçbir şey
+tutmaz. Hata verip duran proje de bildirir (Ayarlar → Cihaz → Proje durunca
+bildir).
+
+**Home Assistant.** Ayarlar → Home Assistant: evdeki MQTT broker'ının
+adresi. Kart MQTT discovery ile görünür: her proje bir anahtar, her
+`cyd.kaydet` adı bir sensör, RAM/çalışma/sinyal tanı sensörleri. Kapalıyken
+modül yüklenmez; açıkken ~5 KB RAM.
 Ölçüldü (CYD, panel + kabuk açık): TLS'li bağlantı ~5 KB dahili DRAM, el
 sıkışma 1,5 sn, 10 dk kopmadan, DRAM sabit; broker yeniden başlayınca
 kendiliğinden döndü. Örnek: `ornek_mqtt.py`.
