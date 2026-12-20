@@ -68,10 +68,6 @@ UYGULAMALAR = (
 
 _MOD_HARF = {'normal': 'N', 'thread': 'T', 'solo': 'S'}
 _MOD_SIRA = ('normal', 'thread', 'solo')
-_PARLAKLIK = (25, 50, 75, 100, 'oto')
-_UYKU = (30, 60, 120, 300, 0)       # saniye; 0 = kapali
-_CPU = (80, 160, 240)
-_YON = ('yatay', 'dikey', 'yatay ters', 'dikey ters')
 
 _ibuf = None                        # ikon tamponu, ilk cizimde (2 KB)
 
@@ -146,18 +142,6 @@ def kisa(s, n):
 _TR = {'ı': 'i', 'İ': 'I', 'ş': 's', 'Ş': 'S', 'ğ': 'g', 'Ğ': 'G', 'ü': 'u',
        'Ü': 'U', 'ö': 'o', 'Ö': 'O', 'ç': 'c', 'Ç': 'C', 'â': 'a', 'î': 'i',
        'û': 'u', '—': '-', '–': '-', '’': "'", '“': '"', '”': '"', '…': '...'}
-
-
-def ascii_yap(s):
-    """Yerlesik 8x8 yazi tipi yalniz ASCII: Turkce harfleri karsiliklarina,
-    bilinmeyenleri '?' yapar (Atolye basliklari Turkce)."""
-    out = []
-    for c in str(s):
-        if ord(c) < 128:
-            out.append(c)
-        else:
-            out.append(_TR.get(c, '?'))
-    return ''.join(out)
 
 
 def sure(sn):
@@ -283,7 +267,53 @@ def _logo_animasyon(d, L, lx, ly, S, bx, by, bw, tampon=None):
 
 
 # ------------------------------------------------------------------- kabuk
+# Nadir ekranlar ayri modullerde (olculdu 20 Ara 2026: kabuk kodu 3,8 KB RAM
+# tutuyordu, cogu Ayarlar/Atolye/Bulut/bilgi ekranlarinin metot nesneleri).
+# Eksik bir metot istenince __getattr__ ilgili modulu yukleyip metotlarini
+# sinifa takar; baska bir grup acilinca ya da ana ekrana donunce _ek_birak
+# metotlari sokup modulu birakir.
+# (ad oneki, modul) - ilk eslesen.
+_EK = (('_at_', 'kabuk_at'), ('_e_atolye', 'kabuk_at'),
+       ('_bl_', 'kabuk_bulut'), ('_e_bulut', 'kabuk_bulut'),
+       ('_ayar', 'kabuk_ayar'), ('_e_ayarlar', 'kabuk_ayar'),
+       ('_wifi', 'kabuk_ayar'), ('_ble', 'kabuk_ayar'), ('_tasi', 'kabuk_ayar'),
+       ('_e_ag', 'kabuk_bilgi'), ('_e_sistem', 'kabuk_bilgi'),
+       ('_e_kayit', 'kabuk_bilgi'))
+_yuklu = {}                     # modul adi -> takilan metot adlari
+
+
+def _ek_birak():
+    import sys
+    for mod, adlar in _yuklu.items():
+        for a in adlar:
+            try:
+                delattr(Kabuk, a)
+            except Exception:
+                pass
+        sys.modules.pop(mod, None)
+    _yuklu.clear()
+    gc.collect()
+
+
 class Kabuk:
+    def __getattr__(self, ad):
+        for on, mod in _EK:
+            if ad.startswith(on):
+                if mod not in _yuklu:
+                    # Bir anda tek nadir ekran grubu: gruplar birbirini
+                    # cagirmaz (yalniz ana kod cagirir), oncekiler birakilir.
+                    if _yuklu:
+                        _ek_birak()
+                    ek = __import__(mod).Ek
+                    adlar = [a for a in dir(ek) if not a.startswith('__')]
+                    for a in adlar:
+                        setattr(Kabuk, a, getattr(ek, a))
+                    _yuklu[mod] = adlar
+                if ad in _yuklu[mod]:
+                    return getattr(self, ad)
+                break
+        raise AttributeError(ad)
+
     def __init__(self, mgr, hafiza=None):
         import settings
         self.mgr = mgr
@@ -582,8 +612,22 @@ class Kabuk:
                 return
         self.ciz()
 
+    def _ana_temizle(self):
+        """Ana ekrana her donuste (dokunus, BOOT, hata kurtarma): nadir
+        ekranlarin kodu, Atolye listesi (~2 KB) ve ag modulu (2,6 KB)
+        birakilir; Atolye'ye geri girilince ayni arama yeniden cekilir."""
+        a = self.at
+        if a and (a.get('veri') is not None or a.get('detay') is not None):
+            a['veri'] = a['detay'] = a['durum'] = None
+            import sys
+            sys.modules.pop('atolye', None)
+        if _yuklu:
+            _ek_birak()
+
     def ciz(self):
         d = self.d
+        if self.ekran == 'ana':
+            self._ana_temizle()
         self.dugmeler = []
         self.imza = None
         self.bar_imza = None
@@ -805,154 +849,6 @@ class Kabuk:
             d.text(s, d.width - 104, y + 12, SOLUK, SATIR)
             y += SATIR_H
 
-    # ayarlar ------------------------------------------------------------
-    def _ayar_satirlari(self):
-        a = self.ayar
-        uy = a.get('ekran_uyku', 120)
-        return (
-            ('Parlaklik', '', 'parlaklik'),
-            ('Ekran uykusu', 'kapali' if not uy else
-             ('%d sn' % uy if uy < 60 else '%d dk' % (uy // 60)), 'uyku'),
-            ('Dokunma sesi', 'acik' if a.get('tik_sesi', True) else 'kapali',
-             'ses'),
-            ('Ekran yonu', _YON[self.d._rot & 3], 'yon'),
-            ('Islemci', '%d MHz%s' % (a.get('cpu_freq', 240),
-                                      '' if a.get('cpu_freq', 240) ==
-                                      _cpu_simdi() else ' *'), 'cpu'),
-            ('Depolama', _depolama_yazi(), 'depolama'),
-            ('Projeleri tasi', _tasi_yazi(), 'tasi'),
-            ('Web paneli', 'acik' if not _web_kapali(self.mgr) else 'kapali',
-             'web'),
-            ('WiFi', _wifi_yazi(), 'wifi'),
-            ('BLE', 'acik' if a.get('ble', False) else 'kapali (RAM)', 'ble'),
-            ("Solo'da WiFi", 'acik' if a.get('solo_wifi', True)
-             else 'kapali (BLE)', 'solo_wifi'),
-            ('WiFi tasarruf', 'acik' if a.get('wifi_pm') else 'kapali',
-             'wifi_pm'),
-            ('USB koprusu', 'acik (6K)' if a.get('usb_kopru', True)
-             else 'kapali', 'usb_kopru'),
-            ('Canli log', '%d satir (%dK)' % (_log_satir(), _log_satir() // 10),
-             'log_satir'),
-            ('Kalici log', 'acik' if a.get('kalici_log', True) else 'kapali',
-             'kalici_log'),
-            ('Bulut', _bulut_yazi(), 'bulut'),
-            ('Ekran kabugu', 'acik (~7K)', 'kabuk'),
-            ('Yeniden baslat', '', 'reset'),
-        )
-
-    def _e_ayarlar(self):
-        d = self.d
-        w = d.width
-        y = BAR_H + 2
-        satirlar = self._ayar_satirlari()
-        n = self._satir_sayisi()
-        self.sayfa = min(self.sayfa, (len(satirlar) - 1) // n)
-        for etiket, deger, eylem in satirlar[self.sayfa * n:(self.sayfa + 1) * n]:
-            d.fill_rect(0, y, w, SATIR_H - 2, SATIR)
-            renk = MERCAN if eylem == 'reset' else YAZI
-            d.text(etiket, 10, y + 12, renk, SATIR)
-            if eylem == 'parlaklik' and \
-                    self.ayar.get('parlaklik', 100) == 'oto':
-                self._oto_yaz()
-            elif eylem == 'parlaklik':
-                p = self.ayar.get('parlaklik', 100)
-                for i, esik in enumerate(_PARLAKLIK[:4]):
-                    d.fill_rect(w - 66 + i * 14, y + 9, 10, 14,
-                                KEHRIBAR if p >= esik else CIZGI)
-            elif deger:
-                d.text(deger, w - len(deger) * 8 - 10, y + 12, NANE, SATIR)
-            self._dugme(0, y, w, SATIR_H, 'ayar', eylem)
-            y += SATIR_H
-        self._sayfa_nav(len(satirlar))
-
-    # ag ----------------------------------------------------------------
-    def _e_ag(self):
-        import netmgr
-        d = self.d
-        w = d.width
-        ag = netmgr.status()
-        ip = str(ag.get('ip'))
-        ap = ag.get('mode') == 'ap'
-        r = self._rssi()
-        self.imza = (ip, ag.get('mode'), r)
-        satirlar = [
-            ('Mod', 'Erisim noktasi (AP)' if ap else
-             ('WiFi' if ag.get('mode') == 'sta' else str(ag.get('mode')))),
-            ('Ag adi', str(ag.get('ssid') or self.ayar.get('ssid') or '-')),
-            ('IP', ip),
-            ('Sinyal', '-' if r is None else '%d dBm' % r),
-            ('Ad', '%s.local' % self.ayar.get('hostname', 'cyd')),
-        ]
-        if ap:
-            satirlar[1] = ('Ag adi', str(self.ayar.get('ap_ssid')))
-            satirlar.append(('Sifre', str(self.ayar.get('ap_password'))))
-        y = BAR_H + 10
-        for etiket, deger in satirlar:
-            d.text(etiket, 12, y, SOLUK, ZEMIN)
-            d.text(kisa(deger, (w - 100) // 8), 92, y, YAZI, ZEMIN)
-            y += 16
-        y += 8
-        yuvarlak(d, 10, y, w - 20, 44, CIZGI)
-        yaz_orta(d, 'Tarayicida ac:', w // 2, y + 8, SOLUK, CIZGI)
-        yaz_orta(d, kisa('http://%s/' % ip, (w - 30) // 8), w // 2, y + 24,
-                 NANE, CIZGI)
-
-    # sistem -------------------------------------------------------------
-    def _e_sistem(self):
-        import sysinfo
-        import store
-        d = self.d
-        w = d.width
-        s = sysinfo.collect(sd_mounted=store.on_sd())
-        self.imza = None
-        y = BAR_H + 8
-        cubuklar = [('RAM', s['ram_used'], s['ram_total'])]
-        if s.get('idf'):
-            cubuklar.append(('DRAM', s['idf']['used'], s['idf']['total']))
-        if s.get('flash'):
-            cubuklar.append(('Flash', s['flash']['used'], s['flash']['total']))
-        if s.get('sd'):
-            cubuklar.append(('SD', s['sd']['used'], s['sd']['total']))
-        cw = w - 150
-        for etiket, kul, top in cubuklar:
-            oran = kul / top if top else 0
-            d.text(etiket, 10, y + 3, SOLUK, ZEMIN)
-            d.fill_rect(60, y, cw, 14, CIZGI)
-            renk = NANE if oran < 0.7 else KEHRIBAR if oran < 0.9 else MERCAN
-            d.fill_rect(60, y, int(cw * oran), 14, renk)
-            bos = boyut(top - kul) + ' bos'
-            d.fill_rect(66 + cw, y, w - 66 - cw, 14, ZEMIN)
-            d.text(bos, 66 + cw, y + 3, YAZI, ZEMIN)
-            y += 22
-        y += 4
-        bilgi = [
-            ('Acik kalma', sure(s['uptime'])),
-            ('Islemci', '%d MHz' % (s['freq'] // 1000000)),
-            ('Sicaklik', '-' if s.get('temp') is None else '%d C' % s['temp']),
-            ('Son reset', s.get('reset_cause') or '-'),
-        ]
-        for etiket, deger in bilgi:
-            d.fill_rect(10, y, w - 20, 10, ZEMIN)
-            d.text(etiket, 10, y, SOLUK, ZEMIN)
-            d.text(kisa(deger, (w - 120) // 8), 110, y, YAZI, ZEMIN)
-            y += 14
-
-    # kayit -------------------------------------------------------------
-    def _e_kayit(self):
-        d = self.d
-        w, h = d.width, d.height
-        satir = (h - BAR_H - 6) // 11
-        kol = w // 8
-        rows, top = self.mgr.log_since(0)
-        self.imza = top
-        y = BAR_H + 4
-        for _seq, kaynak, metin in rows[-satir:]:
-            renk = MERCAN if '!!!' in metin else \
-                (SOLUK if kaynak == 'sistem' else YAZI)
-            s = metin if kaynak == 'sistem' else '%s: %s' % (
-                kaynak[:-3] if kaynak.endswith('.py') else kaynak, metin)
-            d.text(kisa(s, kol), 0, y, renk, ZEMIN)
-            y += 11
 
     # canli ekranlar -----------------------------------------------------
     def _canli(self):
@@ -1163,124 +1059,6 @@ class Kabuk:
         d.fill_rect(0, BAR_H, d.width, d.height - BAR_H, ZEMIN)
         yaz_orta(d, mesaj, d.width // 2, d.height // 2 - 8, YAZI, ZEMIN, 2)
 
-    def _tasi(self, hedef):
-        import store
-        self._bekle_ekrani('Tasiniyor...')
-        try:
-            tasinan, hatalar = store.tasi(hedef)
-        except Exception as e:
-            self.ciz()
-            self.tost('tasinamadi: %s' % e, MERCAN)
-            return
-        self.mgr.system('tasindi -> %s: %d dosya%s' % (
-            hedef, len(tasinan), (', %d hata' % len(hatalar)) if hatalar else ''))
-        self.ciz()
-        self.tost('%d proje tasindi%s' % (len(tasinan),
-                  (', %d hata' % len(hatalar)) if hatalar else ''),
-                  MERCAN if hatalar else NANE)
-
-    def _wifi(self, ac):
-        import netmgr
-        if ac:
-            self._bekle_ekrani('Baglaniyor...')
-            try:
-                ip, mod = netmgr.up(timeout=10)
-            except Exception as e:
-                ip, mod = None, str(e)
-            self.ayar.save(wifi=True)
-            msg = 'WiFi: %s %s' % (mod, ip or '')
-        else:
-            import network
-            for i in (network.STA_IF, network.AP_IF):
-                try:
-                    network.WLAN(i).active(False)
-                except Exception:
-                    pass
-            try:
-                netmgr._state.update(mode='kapali', ip='0.0.0.0')
-            except Exception:
-                pass
-            self.ayar.save(wifi=False)
-            msg = 'WiFi kapandi'
-        self.mgr.system(msg)
-        self.ciz()
-        self.tost(msg, KEHRIBAR)
-
-    def _ble(self, ac):
-        """BLE yigini 30+ KB dahili DRAM ister; WiFi + web acikken
-        genelde yetmez. Yetmezse ne yapilacagini soyler."""
-        try:
-            import bluetooth
-            bluetooth.BLE().active(bool(ac))
-            msg = kisa_msg = 'BLE acildi' if ac else 'BLE kapandi'
-            renk = KEHRIBAR
-        except Exception as e:
-            msg = ('BLE acilamadi (%s): BLE projesini solo modda calistir, '
-                   "Ayarlar > Solo'da WiFi: kapali" % e)
-            kisa_msg, renk = 'BLE: RAM yetmedi, solo modda calistir', MERCAN
-        self.mgr.system(msg)
-        self.ciz()
-        self.tost(kisa_msg, renk)
-
-
-    # bulut: esleme kodu (cyd.nuvaka.com/devices > Cihaz ekle) ------------
-    def _e_bulut(self):
-        d = self.d
-        w, h = d.width, d.height
-        y = BAR_H + 4
-        yaz_orta(d, 'cyd.nuvaka.com/devices', w // 2, y, SOLUK, ZEMIN)
-        yaz_orta(d, '"Cihaz ekle" kodunu gir', w // 2, y + 12, SOLUK, ZEMIN)
-        self._bl_kutu()
-        y += 58
-        kol, sat = 3, 4
-        tw = (w - 16) // kol
-        th = (h - y - 6) // sat
-        tuslar = ('1', '2', '3', '4', '5', '6', '7', '8', '9', 'sil', '0', 'Esle')
-        for i, t in enumerate(tuslar):
-            x = 6 + (i % kol) * (tw + 2)
-            yy = y + (i // kol) * th
-            renk = MERCAN if t == 'sil' else NANE if t == 'Esle' else SATIR
-            yuvarlak(d, x, yy, tw, th - 3, renk)
-            yaz_orta(d, t, x + tw // 2, yy + th // 2 - 6 if len(t) == 1 else
-                     yy + th // 2 - 4, YAZI if renk == SATIR else ZEMIN, renk,
-                     2 if len(t) == 1 else 1)
-            self._dugme(x, yy, tw, th - 3,
-                        'bl_sil' if t == 'sil' else 'bl_esle' if t == 'Esle'
-                        else 'bl_tus', t)
-
-    def _bl_kutu(self):
-        d = self.d
-        y = BAR_H + 28
-        k = self.bl + '_' * (8 - len(self.bl))
-        yuvarlak(d, 30, y, d.width - 60, 26, CIZGI)
-        yaz_orta(d, k[:4] + ' ' + k[4:], d.width // 2, y + 5, YAZI, CIZGI, 2)
-
-    def _bl_eylem(self, e, arg):
-        if e == 'bl_tus':
-            if len(self.bl) < 8:
-                self.bl += arg
-                self._bl_kutu()
-        elif e == 'bl_sil':
-            self.bl = self.bl[:-1]
-            self._bl_kutu()
-        elif e == 'bl_esle':
-            if len(self.bl) != 8:
-                self.tost('kod 8 haneli', MERCAN)
-                return
-            self._bekle_ekrani('Esleniyor...')
-            try:
-                import bulut
-                bulut.esle(self.bl)
-            except Exception as ex:
-                self.mgr.system('bulut: esleme olmadi: %s' % ex)
-                self.ciz()
-                self.tost(kisa(str(ex), 38), MERCAN)
-                return
-            self.bl = ''
-            self.mgr.system('bulut: kart hesaba eslendi (ekran)')
-            self.ekran = 'ayarlar'
-            self.sor('Eslendi', 'Kart hesabina baglandi. Yeniden baslatinca '
-                     'buluta baglanir. Simdi yeniden baslatilsin mi?', 'reset')
 
     # atolye ------------------------------------------------------------
     # cyd.nuvaka.com Atolye'si: ara, listele, indir. Ag istegi bloke eder
@@ -1288,135 +1066,6 @@ class Kabuk:
     # tekrar cekmez. Modul (atolye.py) yalniz bu ekran acilinca yuklenir.
     _SIRA = (('new', 'yeni'), ('top', 'populer'), ('downloads', 'indirilen'))
 
-    def _at_getir(self):
-        import atolye
-        a = self.at
-        self._bekle_ekrani('Yukleniyor...')
-        try:
-            a['veri'] = atolye.ara(a['q'], a['kart'], a['sira'], a['sayfa'],
-                                   kat=a['kat'])
-            a['hata'] = None
-            a['durum'] = _cihazda((a['veri'] or {}).get('items') or [])
-        except Exception as e:
-            a['veri'] = None
-            a['hata'] = str(e) or type(e).__name__
-            self.mgr.system('Atolye: liste alinamadi: %s' % a['hata'])
-        gc.collect()
-        self.ciz()
-
-    def _e_atolye(self):
-        m = self.at['mod']
-        if m == 'klavye':
-            return self._at_klavye()
-        if m == 'detay':
-            return self._at_detay()
-        if m == 'filtre':
-            return self._at_filtre()
-        d = self.d
-        w, h = d.width, d.height
-        a = self.at
-        # ust satir: arama, siralama, kart suzgeci
-        y = BAR_H + 4
-        ara = 'ara: ' + (ascii_yap(a['q']) if a['q'] else 'tumu')
-        bw = w - 156
-        yuvarlak(d, 6, y, bw, 26, CIZGI)
-        d.text(kisa(ara, bw // 8 - 1), 12, y + 9, YAZI, CIZGI)
-        self._dugme(6, y, bw, 26, 'at_ara', None)
-        sira = dict(self._SIRA)[a['sira']]
-        yuvarlak(d, w - 146, y, 82, 26, LAVANTA)
-        yaz_orta(d, sira, w - 105, y + 9, ZEMIN, LAVANTA)
-        self._dugme(w - 146, y, 82, 26, 'at_sira', None)
-        # suz: secili kategori (yoksa kart) gorunur; filtre ekranini acar
-        etk = dict(self._KATLAR).get(a['kat']) if a['kat'] else \
-            dict(self._KARTLAR).get(a['kart'], 'suz')
-        yuvarlak(d, w - 58, y, 52, 26, KEHRIBAR)
-        yaz_orta(d, kisa(etk, 6), w - 32, y + 9, ZEMIN, KEHRIBAR)
-        self._dugme(w - 58, y, 52, 26, 'at_suz', None)
-        y += 32
-        if a['hata']:
-            yaz_orta(d, 'Atolye\'ye ulasilamadi', w // 2, y + 30, MERCAN, ZEMIN)
-            for i, sat in enumerate(sar(ascii_yap(a['hata']), w // 8 - 2, 2)):
-                yaz_orta(d, sat, w // 2, y + 50 + i * 12, SOLUK, ZEMIN)
-            yuvarlak(d, w // 2 - 60, y + 90, 120, 30, NANE)
-            yaz_orta(d, 'Tekrar dene', w // 2, y + 101, ZEMIN, NANE)
-            self._dugme(w // 2 - 60, y + 90, 120, 30, 'at_tekrar', None)
-            return
-        v = a['veri'] or {}
-        ogeler = v.get('items') or []
-        if not ogeler:
-            yaz_orta(d, 'Sonuc yok', w // 2, y + 40, YAZI, ZEMIN, 2)
-            return
-        for o in ogeler[:4]:
-            d.fill_rect(0, y, w, SATIR_H - 2, SATIR)
-            d.text(kisa(ascii_yap(o.get('title', '')), (w - 70) // 8), 10, y + 6,
-                   YAZI, SATIR)
-            yazar = (o.get('author') or {}).get('name') or ''
-            alt = '%d dosya  %s' % (o.get('files', 0), ascii_yap(yazar))
-            d.text(kisa(alt, (w - 70) // 8), 10, y + 19, SOLUK, SATIR)
-            dr = (a.get('durum') or {}).get(o.get('slug'))
-            if dr:                          # karttaki icerikle karsilastirildi
-                sag, renk = ('var', NANE) if dr == 'var' else ('farkli', KEHRIBAR)
-            else:
-                sag, renk = '%dx' % o.get('downloads', 0), SOLUK
-            d.text(sag, w - len(sag) * 8 - 10, y + 12, renk, SATIR)
-            self._dugme(0, y, w, SATIR_H, 'at_ac', o.get('slug'))
-            y += SATIR_H
-        toplam = v.get('total', 0)
-        sayfa_sayisi = max(1, (toplam + 3) // 4)
-        yy = h - 34
-        yaz_orta(d, '%d/%d' % (a['sayfa'], sayfa_sayisi), w // 2, yy + 11, SOLUK,
-                 ZEMIN)
-        if a['sayfa'] > 1:
-            yuvarlak(d, 8, yy, 84, 28, CIZGI)
-            d.text('< once', 18, yy + 10, YAZI, CIZGI)
-            self._dugme(0, yy - 4, 100, 34, 'at_sayfa', -1)
-        if a['sayfa'] < sayfa_sayisi:
-            yuvarlak(d, w - 92, yy, 84, 28, CIZGI)
-            d.text('sonra >', w - 84, yy + 10, YAZI, CIZGI)
-            self._dugme(w - 100, yy - 4, 100, 34, 'at_sayfa', 1)
-
-    def _at_detay(self):
-        d = self.d
-        w, h = d.width, d.height
-        p = self.at['detay'] or {}
-        y = BAR_H + 6
-        for sat in sar(ascii_yap(p.get('title', '')), w // 8 - 2, 2):
-            d.text(sat, 10, y, YAZI, ZEMIN)
-            y += 12
-        yazar = (p.get('author') or {}).get('name') or 'anonim'
-        dr = (self.at.get('durum') or {}).get(p.get('slug'))
-        d.text(kisa('%s  %dx indirildi' % (ascii_yap(yazar), p.get('downloads', 0)),
-                    w // 8 - 2), 10, y + 2, SOLUK, ZEMIN)
-        if dr:
-            yazi = 'cihazda var' if dr == 'var' else 'cihazda farkli surum'
-            d.text(yazi, w - len(yazi) * 8 - 10, y + 2,
-                   NANE if dr == 'var' else KEHRIBAR, ZEMIN)
-        y += 18
-        for sat in sar(ascii_yap(p.get('description') or ''), w // 8 - 2, 4):
-            d.text(sat, 10, y, SOLUK, ZEMIN)
-            y += 11
-        y += 4
-        dosyalar = p.get('files') or []
-        for f in dosyalar[:4]:
-            d.text(kisa('- %s (%d B)' % (ascii_yap(f.get('name', '')),
-                                          f.get('size', 0)), w // 8 - 2),
-                   10, y, NANE, ZEMIN)
-            y += 11
-        yy = h - 36
-        if len([f for f in dosyalar if f.get('name', '').endswith('.py')]) == 1:
-            bw = (w - 30) // 2
-            yuvarlak(d, 10, yy, bw, 30, NANE)
-            yaz_orta(d, 'Indir', 10 + bw // 2, yy + 11, ZEMIN, NANE)
-            self._dugme(10, yy, bw, 30, 'at_indir', False)
-            yuvarlak(d, 20 + bw, yy, bw, 30, KEHRIBAR)
-            yaz_orta(d, 'Indir+calistir', 20 + bw + bw // 2, yy + 11, ZEMIN,
-                     KEHRIBAR)
-            self._dugme(20 + bw, yy, bw, 30, 'at_indir', True)
-        else:
-            yuvarlak(d, w // 2 - 70, yy, 140, 30, NANE)
-            yaz_orta(d, 'Indir (%d dosya)' % len(dosyalar), w // 2, yy + 11,
-                     ZEMIN, NANE)
-            self._dugme(w // 2 - 70, yy, 140, 30, 'at_indir', False)
 
     _KARTLAR = (('', 'Tumu'), ('cyd', 'CYD'), ('nodemcu', '8266'),
                 ('oled', 'OLED'))
@@ -1428,189 +1077,9 @@ class Kabuk:
                ('haberlesme', 'I2C/SPI'), ('oyun', 'Oyun'), ('arac', 'Arac'),
                ('egitim', 'Egitim'))
 
-    def _at_cip(self, tur, deger):
-        """Filtre ekraninda tek cipi ciz (secim degisince yalniz o ikisi)."""
-        x, y, w, h, yazi = self.at['cipler'][(tur, deger)]
-        secili = self.at['f_' + tur] == deger
-        renk = KEHRIBAR if secili else SATIR
-        yuvarlak(self.d, x, y, w, h, renk)
-        yaz_orta(self.d, yazi, x + w // 2, y + h // 2 - 4,
-                 ZEMIN if secili else YAZI, renk)
-
-    def _at_filtre(self):
-        d = self.d
-        w, h = d.width, d.height
-        a = self.at
-        a['cipler'] = {}
-        y = BAR_H + 4
-        cw = (w - 8) // 4
-        for i, (k, ad) in enumerate(self._KARTLAR):
-            a['cipler'][('kart', k)] = (4 + i * cw, y, cw - 4, 24, ad)
-        y += 30
-        kol = 3 if w > h else 2
-        cw = (w - 8) // kol
-        satir = (len(self._KATLAR) + kol - 1) // kol
-        ch = min(26, (h - y - 40) // satir)
-        for i, (k, ad) in enumerate(self._KATLAR):
-            a['cipler'][('kat', k)] = (4 + (i % kol) * cw, y + (i // kol) * ch,
-                                       cw - 4, ch - 3, ad)
-        for (tur, deger), (x, yy, cw2, ch2, _) in a['cipler'].items():
-            self._at_cip(tur, deger)
-            self._dugme(x, yy, cw2, ch2, 'at_sec', (tur, deger))
-        yy = h - 34
-        yuvarlak(d, w // 2 - 70, yy, 140, 30, NANE)
-        yaz_orta(d, 'Goster', w // 2, yy + 11, ZEMIN, NANE)
-        self._dugme(w // 2 - 70, yy, 140, 30, 'at_uygula', None)
 
     _KLAVYE = ('1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm')
 
-    def _at_klavye(self):
-        d = self.d
-        w, h = d.width, d.height
-        self._at_kutu()
-        y = BAR_H + 36
-        tw = (w - 4) // 10
-        th = (h - y - 40) // 4
-        for i, sira in enumerate(self._KLAVYE):
-            x = 2 + (10 - len(sira)) * tw // 2
-            for c in sira:
-                yuvarlak(d, x + 1, y + 1, tw - 2, th - 2, SATIR)
-                d.text(c, x + tw // 2 - 4, y + th // 2 - 4, YAZI, SATIR)
-                self._dugme(x, y, tw, th, 'at_tus', c)
-                x += tw
-            y += th
-        y += 2
-        bw = (w - 16) // 3
-        for i, (yazi, eylem, renk) in enumerate((('sil', 'at_sil', MERCAN),
-                                                 ('bosluk', 'at_bosluk', CIZGI),
-                                                 ('Ara', 'at_tamam', NANE))):
-            x = 4 + i * (bw + 4)
-            yuvarlak(d, x, y, bw, 32, renk)
-            yaz_orta(d, yazi, x + bw // 2, y + 12, ZEMIN if renk != CIZGI else YAZI,
-                     renk)
-            self._dugme(x, y, bw, 32, eylem, None)
-
-    def _at_kutu(self):
-        """Klavyedeki yazi kutusu: tusa basinca yalniz bu yenilenir."""
-        d = self.d
-        y = BAR_H + 4
-        yuvarlak(d, 6, y, d.width - 12, 26, CIZGI)
-        d.text(kisa(self.at.get('yaz', '') + '_', d.width // 8 - 3), 12, y + 9,
-               YAZI, CIZGI)
-
-    def _at_hata(self, ne, ex):
-        self.mgr.system('Atolye: %s basarisiz: %s' % (ne, ex))
-        self.tost('%s: %s' % (ne, ex), MERCAN)
-
-    def _at_eylem(self, e, arg):
-        a = self.at
-        if e == 'at_ara':
-            a['yaz'] = a['q']
-            a['mod'] = 'klavye'
-            self.ciz()
-        elif e == 'at_tus':
-            if len(a.get('yaz', '')) < 30:
-                a['yaz'] = a.get('yaz', '') + arg
-            self._at_kutu()
-        elif e == 'at_bosluk':
-            if len(a.get('yaz', '')) < 30:
-                a['yaz'] = a.get('yaz', '') + ' '
-            self._at_kutu()
-        elif e == 'at_sil':
-            a['yaz'] = a.get('yaz', '')[:-1]
-            self._at_kutu()
-        elif e == 'at_tamam':
-            a['q'] = a.get('yaz', '').strip()
-            a['sayfa'] = 1
-            a['mod'] = 'liste'
-            self._at_getir()
-        elif e == 'at_sira':
-            sira = [k for k, _ in self._SIRA]
-            a['sira'] = sira[(sira.index(a['sira']) + 1) % len(sira)]
-            a['sayfa'] = 1
-            self._at_getir()
-        elif e == 'at_suz':
-            a['f_kart'] = a['kart']
-            a['f_kat'] = a['kat']
-            a['mod'] = 'filtre'
-            self.ciz()
-        elif e == 'at_sec':
-            tur, deger = arg
-            eski = a['f_' + tur]
-            if eski != deger:
-                a['f_' + tur] = deger
-                self._at_cip(tur, eski)
-                self._at_cip(tur, deger)
-        elif e == 'at_uygula':
-            a['kart'] = a['f_kart']
-            a['kat'] = a['f_kat']
-            a['sayfa'] = 1
-            a['mod'] = 'liste'
-            self._at_getir()
-        elif e == 'at_sayfa':
-            a['sayfa'] = max(1, a['sayfa'] + arg)
-            self._at_getir()
-        elif e == 'at_tekrar':
-            self._at_getir()
-        elif e == 'at_geri':
-            a['mod'] = 'liste'
-            self.ciz()
-        elif e == 'at_ac':
-            import atolye
-            self._bekle_ekrani('Yukleniyor...')
-            try:
-                a['detay'] = atolye.proje(arg)
-                a['detay'].setdefault('slug', arg)
-                a['mod'] = 'detay'
-                self.ciz()
-            except Exception as ex:
-                self.ciz()
-                self._at_hata('acilamadi', ex)
-        elif e == 'at_indir':
-            self._at_indir(arg, sor=True)
-
-    def _at_indir(self, calistir, sor=True):
-        import store
-        import os
-        p = self.at['detay'] or {}
-        dosyalar = p.get('files') or []
-        var = []
-        for f in dosyalar:
-            try:
-                os.stat(store.path(store.safe(f.get('name', ''))))
-                var.append(f.get('name'))
-            except Exception:
-                pass
-        if var and sor:
-            self.sor('Ustune yazilsin mi?', '%s zaten var. Atolye\'deki surumle '
-                     'degistirilsin mi?' % ', '.join(var), 'at_ustune', calistir)
-            return
-        import atolye
-        yazilan = []
-        for f in dosyalar:
-            try:
-                ad = store.safe(f.get('name', ''))
-                self._bekle_ekrani('Indiriliyor ' + kisa(ad, 14))
-                atolye.indir(p.get('slug'), f.get('id'), store.path(ad))
-                yazilan.append(ad)
-            except Exception as ex:
-                self.ciz()
-                self._at_hata('indirilemedi', ex)
-                return
-        gc.collect()
-        try:                               # liste isareti: artik cihazda
-            self.at['durum'][p.get('slug')] = 'var'
-        except Exception:
-            pass
-        self.mgr.system('Atolye: %s indirildi (%s)' % (', '.join(yazilan),
-                                                      p.get('slug')))
-        py = [x for x in yazilan if x.endswith('.py')]
-        if calistir and len(py) == 1:
-            self.ekran = 'projeler'
-            self._calistir(py[0])
-            return
-        self.ciz()
-        self.tost('indirildi: %s' % kisa(', '.join(yazilan), 28), NANE)
 
     def birak(self, sessiz=False):
         """Kabuk kapaniyor: tamponlari birak, ekrana kisa bir not yaz
@@ -1659,175 +1128,6 @@ class Kabuk:
             pass
         time.sleep_ms(400)
 
-    def _ayar(self, ne):
-        a = self.ayar
-        if ne == 'parlaklik':
-            p = _sonraki(_PARLAKLIK, a.get('parlaklik', 100))
-            a.save(parlaklik=p)
-            if p == 'oto':
-                self.sonraki_isik = 0      # hemen olc
-                self._oto_isik()
-                self._oto_uygulanan = self._oto
-            cyd.parlaklik(self._parlak())
-        elif ne == 'uyku':
-            a.save(ekran_uyku=_sonraki(_UYKU, a.get('ekran_uyku', 120)))
-        elif ne == 'ses':
-            a.save(tik_sesi=not a.get('tik_sesi', True))
-        elif ne == 'yon':
-            yeni = (self.d._rot + 1) & 3
-            cyd.set_display(yeni, a.get('bgr', False))
-            cyd.touch_yon(yeni)
-            a.save(rotation=yeni)
-        elif ne == 'cpu':
-            a.save(cpu_freq=_sonraki(_CPU, a.get('cpu_freq', 240)))
-            self._yeniden_sor('Islemci %d MHz' % a.get('cpu_freq'))
-            return
-        elif ne == 'wifi_pm':
-            ac = not a.get('wifi_pm', False)
-            a.save(wifi_pm=ac)
-            try:                           # canli uygula
-                import network
-                w = network.WLAN(network.STA_IF)
-                w.config(pm=w.PM_POWERSAVE if ac else w.PM_NONE)
-                msg = 'WiFi tasarruf %s' % ('acik: akim duser' if ac
-                                            else 'kapali')
-            except Exception:
-                msg = 'WiFi tasarruf: yeniden baslatinca'
-            self.ciz()
-            self.tost(msg, KEHRIBAR)
-            return
-        elif ne == 'usb_kopru':
-            a.save(usb_kopru=not a.get('usb_kopru', True))
-            self._yeniden_sor('USB koprusu %s' % ('acik' if a.get('usb_kopru')
-                                                   else 'kapali (6 KB)'))
-            return
-        elif ne == 'log_satir':
-            import jobs
-            n = _sonraki((100, 40, 10), _log_satir())
-            a.save(log_satir=n)
-            jobs.MAX_LOG = n               # canli: sonraki satirda kirpilir
-            self.ciz()
-            self.tost('canli log %d satir (~%d KB)' % (n, n // 10), KEHRIBAR)
-            return
-        elif ne == 'kalici_log':
-            import jobs
-            ac = not a.get('kalici_log', True)
-            a.save(kalici_log=ac)
-            if not ac:
-                try:
-                    import logstore
-                    logstore.bosalt()      # tampondakini kaybetme
-                except Exception:
-                    pass
-            jobs.KALICI_LOG = ac
-            self.ciz()
-            self.tost('kalici log acik' if ac else
-                      'kalici log kapali: solo ciktisi kaydedilmez', KEHRIBAR)
-            return
-        elif ne == 'kabuk':
-            self.sor('Ekran kabugu kapansin mi?', 'Ekran projelere bos kalir, '
-                     'RAM hemen geri doner. Geri acmak icin: web paneli > '
-                     'Ayarlar > Ekran kabugu > Ac.', 'kabuk_kapat')
-            return
-        elif ne == 'depolama':
-            import store
-            if self.mgr.running_jobs():
-                self.tost('once calisan projeleri durdur', MERCAN)
-                return
-            m = _sonraki(('otomatik', 'flash', 'sd'), store.mod())
-            a.save(depolama=m)
-            store.init()
-            self.mgr.system('depolama: %s -> %s' % (m, store.not_()))
-            self.ciz()
-            self.tost(kisa(store.not_(), 38), LAVANTA)
-            return
-        elif ne == 'tasi':
-            import store
-            hedef = 'flash' if store.on_sd() else 'sd'
-            if self.mgr.running_jobs():
-                self.tost('once calisan projeleri durdur', MERCAN)
-            elif hedef == 'sd' and not store.sd_var():
-                self.tost('SD kart takili degil', MERCAN)
-            else:
-                self.sor('Projeleri tasi?', 'Tum projeler %s icine kopyalanip '
-                         'dogrulanir, sonra eskileri silinir.'
-                         % ('SD karta' if hedef == 'sd' else 'dahili flash'),
-                         'tasi', hedef)
-            return
-        elif ne == 'web':
-            srv = self.mgr.panel
-            if not hasattr(srv, 'web_kapat'):
-                self.tost('bu firmware desteklemiyor', MERCAN)
-                return
-            if srv.kapali:
-                srv.web_ac()
-                a.save(web=True)
-                msg = 'web paneli acildi'
-            else:
-                srv.web_kapat()
-                a.save(web=False)
-                msg = 'web paneli kapandi (DRAM bosaldi)'
-            self.mgr.system(msg)
-            self.ciz()
-            self.tost(msg, KEHRIBAR)
-            return
-        elif ne == 'wifi':
-            if _wifi_acik():
-                self.sor('WiFi kapatilsin mi?', 'Web paneline ve aga erisim '
-                         'kesilir. Ekrandan yine acabilirsin.', 'wifi_kapat')
-            else:
-                self._wifi(True)
-            return
-        elif ne == 'ble':
-            # Kapaliyken Bluetooth'un RAM'i acilista projelere veriliyor
-            # (main.py _bt_birak); acmak/kapatmak yeniden baslatma ister.
-            if a.get('ble', False):
-                a.save(ble=False)
-                self.sor('BLE kapatildi', 'Yeniden baslatinca ~38 KB RAM '
-                         'projelere doner. Simdi yeniden baslatilsin mi?', 'reset')
-                return
-            import esp32
-            bos = sum(r[1] for r in esp32.idf_heap_info(esp32.HEAP_DATA))
-            if bos >= 44 * 1024:
-                # RAM yeterli: uyari yok; yalniz yeniden baslatma zamani sorulur
-                a.save(ble=True)
-                self.sor('BLE acildi', 'Yeniden baslatinca etkin olur. Simdi '
-                         'yeniden baslatilsin mi?', 'reset')
-            else:
-                self.sor('RAM yetmeyebilir', 'BLE ~30 KB dahili RAM ister, su an '
-                         '%d KB bos. Yine de acilip kart yeniden baslasin mi? '
-                         '(RAM acmak icin: web paneli > RAM artir)'
-                         % (bos // 1024), 'ble_ac')
-            return
-        elif ne == 'solo_wifi':
-            a.save(solo_wifi=not a.get('solo_wifi', True))
-            self.ciz()
-            self.tost('solo modda WiFi %s' % ('acik' if a.get('solo_wifi')
-                      else 'kapali: BLE icin ~44 KB DRAM'), KEHRIBAR)
-            return
-        elif ne == 'reset':
-            self.sor('Yeniden baslat?', 'Calisan projeler durur', 'reset')
-            return
-        elif ne == 'bulut':
-            if not a.get('bulut_id', ''):
-                self.bl = ''
-                self.git('bulut')
-            elif a.get('bulut', False):
-                import sys
-                b = sys.modules.get('bulut')
-                if b and b._tek:
-                    b._tek.durdur()
-                a.save(bulut=False)
-                self.mgr.system('bulut kapatildi (ekran)')
-                self.ciz()
-                self.tost('bulut kapandi', KEHRIBAR)
-            else:
-                a.save(bulut=True)
-                self.sor('Bulut acildi', 'Yeniden baslatinca baglanir. Simdi '
-                         'yeniden baslatilsin mi?', 'reset')
-            return
-        self.ciz()
-
 
 # LDR (GPIO34, cyd.isik_mv) -> parlaklik. Buyudukce ortam KARANLIK.
 # Kartta olculdu (15 Ara 2026): oda isigi ~75 mV, parmakla kapali ~130-138
@@ -1836,47 +1136,6 @@ class Kabuk:
 _ISIK_AYDINLIK = 80
 _ISIK_KARANLIK = 125
 _OTO_MIN = 15
-
-
-def _bulut_yazi():
-    import settings
-    if not settings.get('bulut_id', ''):
-        return 'esle >'
-    if not settings.get('bulut', False):
-        return 'kapali'
-    import sys
-    b = sys.modules.get('bulut')
-    t = b and b._tek
-    return 'bagli' if t and t.bagli() else 'acik'
-
-
-def _cihazda(ogeler):
-    """Atolye listesindeki projeler bu kartta var mi: icerik ozetiyle
-    (store.ozetler), ad degil. slug -> 'var' | 'farkli' (ayni ad, farkli
-    icerik). Yalniz boyutu tutan dosyalar okunur."""
-    import store
-    boyut = set()
-    for o in ogeler:
-        for f in o.get('fileList') or ():
-            if f.get('sha'):
-                boyut.add(f.get('size'))
-    if not boyut:
-        return {}
-    try:
-        ozet = set(x[2] for x in store.ozetler(boyut))
-        adlar = set(store.py_adlari())
-    except Exception:
-        return {}
-    out = {}
-    for o in ogeler:
-        fl = o.get('fileList') or ()
-        if not fl or not fl[0].get('sha'):
-            continue
-        if all(f.get('sha') in ozet for f in fl):
-            out[o.get('slug')] = 'var'
-        elif any(f.get('name') in adlar for f in fl):
-            out[o.get('slug')] = 'farkli'
-    return out
 
 
 def oto_parlaklik(v):
@@ -1922,70 +1181,3 @@ def _thread_var():
         return True
 
 
-def _web_kapali(mgr):
-    return bool(getattr(mgr.panel, 'kapali', False))
-
-
-def _wifi_acik():
-    try:
-        import netmgr
-        return netmgr.status().get('mode') in ('sta', 'ap')
-    except Exception:
-        return False
-
-
-def _log_satir():
-    try:
-        import jobs
-        return jobs.MAX_LOG
-    except Exception:
-        return 100
-
-
-def _ble_acik():
-    """bluetooth hic yuklenmediyse BLE kapalidir - sormak icin yuklemiyoruz
-    (yuklemek bile DRAM ister)."""
-    import sys
-    if 'bluetooth' not in sys.modules:
-        return False
-    try:
-        return bool(sys.modules['bluetooth'].BLE().active())
-    except Exception:
-        return False
-
-
-def _wifi_yazi():
-    try:
-        import netmgr
-        m = netmgr.status().get('mode')
-        return {'sta': 'bagli', 'ap': 'AP modu'}.get(m, 'kapali')
-    except Exception:
-        return '?'
-
-
-def _depolama_yazi():
-    try:
-        import store
-        return '%s (%s)' % (store.mod(), 'SD' if store.on_sd() else 'flash')
-    except Exception:
-        return '?'
-
-
-def _tasi_yazi():
-    try:
-        import store
-        return '-> flash' if store.on_sd() else '-> SD'
-    except Exception:
-        return ''
-
-
-def _sonraki(liste, simdi):
-    try:
-        return liste[(liste.index(simdi) + 1) % len(liste)]
-    except ValueError:
-        return liste[0]
-
-
-def _cpu_simdi():
-    import machine
-    return machine.freq() // 1000000

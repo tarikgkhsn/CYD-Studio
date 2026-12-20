@@ -142,7 +142,8 @@ def _kabuk_bosalt(m, sessiz=False):
             k.birak(sessiz)
         except Exception:
             pass
-    for ad in ('kabuk', 'atolye', 'logo_veri'):
+    for ad in ('kabuk', 'kabuk_ayar', 'kabuk_at', 'kabuk_bilgi', 'kabuk_bulut',
+               'atolye', 'logo_veri'):
         sys.modules.pop(ad, None)
     # Ekran ve dokunmatik suruculeri kabuk icin olusmustu: ekrani bir proje
     # kullanmiyorsa onlar da gitsin (~2,7 KB; bir proje cyd.display() deyince
