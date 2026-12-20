@@ -110,7 +110,7 @@ class ILI9341:
         if bl:
             bl.init(bl.OUT, value=1)
         self.bgr = bool(bgr)
-        self._chunk = bytearray(1024)
+        self._chunk = None        # yalniz Python yolu (C surucusu yoksa) kullanir
         self._chunk_renk = -1     # tampon hangi renkle dolu (tekrar doldurma)
         # Projects run concurrently; a window-then-data pair must not be
         # interleaved with another thread's drawing or the bus desyncs.
@@ -132,6 +132,9 @@ class ILI9341:
             self._kaynak = None
         except ImportError:
             self._c = None
+            # C surucusu kendi 2 KB tamponunu kullanir; bu 1 KB yalniz burada
+            # gerekli (olculdu 20 Ara 2026: ekran surucusu 3,6 -> 2,6 KB).
+            self._chunk = bytearray(1024)
             self._yazi = bytearray(_TAMPON)
             self._kaynak = bytearray(_TAMPON // 4)
         self.reset()
