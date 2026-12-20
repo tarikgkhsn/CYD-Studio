@@ -1,0 +1,13 @@
+# Sanal kart calisma imaji: yalniz Espressif QEMU (xtensa) + calismasi icin
+# gereken kutuphaneler. ESP-IDF yok (o yalniz derleme makinesinde): ESP-IDF
+# imaji her acilista ortamini yukluyor, birkac saniye tam CPU yiyordu.
+# Kaynak: cyd-qemu:1 (Dockerfile) icinden qemu klasoru kopyalanir.
+FROM cyd-qemu:1 AS idf
+FROM ubuntu:24.04
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libsdl2-2.0-0 libslirp0 libglib2.0-0t64 libgcrypt20 qemu-utils && \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=idf /opt/esp/tools/qemu-xtensa/esp_develop_9.0.0_20240606/qemu /opt/qemu
+ENV PATH=/opt/qemu/bin:$PATH
+RUN qemu-system-xtensa --version
+ENTRYPOINT []
