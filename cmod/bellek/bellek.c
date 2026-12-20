@@ -11,10 +11,14 @@
 //                   ekler (gc_add; yigin birden cok parcali). Donus: eklenen
 //                   bayt, 0: o buyuklukte tek parca yok.
 //   en_buyuk()      Dahili RAM'deki en buyuk tek parca bos blok.
+//   yigin_en_az()   Cagiran is parcaciginin yiginda simdiye dek kalan en az
+//                   bos bayt (FreeRTOS high-water mark): yigin boyu olcumu.
 #include "py/runtime.h"
 #include "py/gc.h"
 #include "esp_heap_caps.h"
 #include "esp_bt.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static bool bt_birakildi = false;
 
@@ -58,12 +62,18 @@ static mp_obj_t bellek_en_buyuk(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(bellek_en_buyuk_obj, bellek_en_buyuk);
 
+static mp_obj_t bellek_yigin_en_az(void) {
+    return mp_obj_new_int(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(bellek_yigin_en_az_obj, bellek_yigin_en_az);
+
 static const mp_rom_map_elem_t bellek_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__bellek) },
     { MP_ROM_QSTR(MP_QSTR_bt_birak), MP_ROM_PTR(&bellek_bt_birak_obj) },
     { MP_ROM_QSTR(MP_QSTR_bt_birakildi), MP_ROM_PTR(&bellek_bt_birakildi_obj) },
     { MP_ROM_QSTR(MP_QSTR_heap_ekle), MP_ROM_PTR(&bellek_heap_ekle_obj) },
     { MP_ROM_QSTR(MP_QSTR_en_buyuk), MP_ROM_PTR(&bellek_en_buyuk_obj) },
+    { MP_ROM_QSTR(MP_QSTR_yigin_en_az), MP_ROM_PTR(&bellek_yigin_en_az_obj) },
 };
 static MP_DEFINE_CONST_DICT(bellek_globals, bellek_globals_table);
 

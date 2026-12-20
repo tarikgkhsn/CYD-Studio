@@ -698,6 +698,7 @@ def _kabuk_baslat(srv, mgr, guvenli=None):
         # acilip kapanir (server.kabuk_ac / kabuk_kapat), RAM aninda doner.
         mgr.kabuk = None
         mgr.kabuk_uyur = False
+        mgr.kabuk_test = [False, False]
         import cyd
         from machine import Pin
         # Uykuda kabuk bellekte yok; uyandirici yalniz iki pin okur:
@@ -717,12 +718,26 @@ def _kabuk_baslat(srv, mgr, guvenli=None):
                 return
             if not mgr.kabuk_uyur:
                 return
-            boot = p_boot.value() == 0
-            sahip = bool(cyd.display_owner())
+            t = mgr.kabuk_test               # [dokun, boot]: testte pinsiz
+            boot = p_boot.value() == 0 or t[1]
+            dok = p_dok.value() == 0 or t[0]
+            t[0] = t[1] = False
+            # Ekrani tutan calisan proje: claim_display() ya da cyd.display()
+            # ile cizen (kabugun _proje_ekrani ile ayni kural). Yalniz
+            # display_owner() bakmak cyd.display() kullanan projeyi gormuyordu:
+            # dokununca kabuk projenin ustune ciziyordu.
+            ad = cyd.ekran_projesi()
+            sahip = False
+            if ad:
+                j = mgr.jobs.get(ad)
+                if j and j.running:
+                    sahip = True
+                else:
+                    cyd.ekran_birak(ad)
             # proje ekrani birakinca da kabuk geri gelir (eskisi gibi)
             birakti = durum[0] and not sahip
             durum[0] = sahip
-            if not (boot or birakti or (not sahip and p_dok.value() == 0)):
+            if not (boot or birakti or (not sahip and dok)):
                 return
             now = time.ticks_ms()
             if time.ticks_diff(now, durum[1]) < 0:

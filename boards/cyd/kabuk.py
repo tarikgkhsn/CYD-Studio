@@ -284,7 +284,7 @@ def _logo_animasyon(d, L, lx, ly, S, bx, by, bw, tampon=None):
 
 # ------------------------------------------------------------------- kabuk
 class Kabuk:
-    def __init__(self, mgr):
+    def __init__(self, mgr, hafiza=None):
         import settings
         self.mgr = mgr
         self.ayar = settings
@@ -325,6 +325,38 @@ class Kabuk:
         self.sonraki_isik = 0
         self.hata_sayisi = 0
         cyd.parlaklik(self._parlak())
+        if hafiza:
+            self._hafiza_yukle(hafiza)
+        else:
+            self.ciz()
+
+    # ------------------------------------------- uyku: sayfa hafizasi
+    # Ekran uyuyunca kabuk bellekten atilir (server.kabuk_uyut); hangi
+    # ekranda, hangi sayfada, Atolye'de ne arandigi kucuk bir demette kalir
+    # (~100 B). Atolye listesinin kendisi tutulmaz (KB'larca): uyaninca
+    # ayni arama yeniden cekilir.
+    _AT_TUT = ('q', 'kart', 'kat', 'f_kart', 'f_kat', 'sira', 'sayfa', 'mod')
+
+    def hafiza(self):
+        a = self.at or {}
+        return (self.ekran, self.sayfa, self.bl,
+                tuple(a.get(k) for k in self._AT_TUT))
+
+    def _hafiza_yukle(self, h):
+        try:
+            ekran, sayfa, bl, at = h
+            if not hasattr(self, '_e_' + ekran):
+                ekran = 'ana'
+            self.ekran, self.sayfa, self.bl = ekran, sayfa, bl
+            for k, v in zip(self._AT_TUT, at):
+                if v is not None:
+                    self.at[k] = v
+            if ekran == 'atolye' and self.at['mod'] in ('liste', 'detay'):
+                self.at['mod'] = 'liste'
+                self._at_getir()           # ayni arama, ayni sayfa
+                return
+        except Exception:
+            self.ekran, self.sayfa = 'ana', 0
         self.ciz()
 
     # ---------------------------------------------------------- olaylar

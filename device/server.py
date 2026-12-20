@@ -83,13 +83,13 @@ _CIHAZ = {
 }
 
 
-def kabuk_ac(m, guvenli=None):
+def kabuk_ac(m, guvenli=None, hafiza=None):
     """Ekran kabugunu simdi ac (yeniden baslatmadan)."""
     if getattr(m, 'kabuk', None) is not None:
         return True
     gc.collect()
     import kabuk
-    k = kabuk.Kabuk(m)
+    k = kabuk.Kabuk(m, hafiza)
     if guvenli:
         k.bekleyen_tost = 'guvenli acilis: projeler atlandi'
         k.ciz()
@@ -102,6 +102,11 @@ def kabuk_uyut(m):
     """Ekran karardi (uyku): kabugu ve ekran/dokunmatik suruculerini bellekten
     at, isik kapali kalir. Dokunus ya da BOOT (main.kabuk_tik) geri yukler.
     Ayar 'acik' kalir; panel kabugu acik gorur."""
+    k = getattr(m, 'kabuk', None)
+    try:
+        m.kabuk_hafiza = k.hafiza() if k is not None else None
+    except Exception:
+        m.kabuk_hafiza = None
     _kabuk_bosalt(m, sessiz=True)
     m.kabuk_uyur = True
 
@@ -109,7 +114,10 @@ def kabuk_uyut(m):
 def kabuk_uyandir(m, boot=False):
     """Uykudan don: kabugu yeniden kur. Ilk dokunus sadece uyandirir (eylem
     yok); BOOT ile uyanildiysa kabuk tusu kendisi isler (proje durdurma)."""
-    kabuk_ac(m)
+    h = getattr(m, 'kabuk_hafiza', None)
+    m.kabuk_hafiza = None
+    # BOOT = "ana ekran" tusu: hafiza yerine ana ekran
+    kabuk_ac(m, hafiza=None if boot else h)
     k = m.kabuk
     if boot:
         k._ev = True
