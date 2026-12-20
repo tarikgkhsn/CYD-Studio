@@ -54,7 +54,8 @@ class Kart:
         os.makedirs(SOKET, exist_ok=True)
         subprocess.run(['docker', 'rm', '-f', self.ad], capture_output=True)
         subprocess.run([
-            'docker', 'run', '-d', '--name', self.ad, '--network', 'none', '--cpus=1', '--memory=384m',
+            'docker', 'run', '-d', '--name', self.ad, '--user', '%d:%d' % (os.getuid(), os.getgid()),
+            '--network', 'none', '--cpus=1', '--memory=384m',
             '--pids-limit=64', '--read-only', '--tmpfs', '/var/tmp:size=16m', '--cap-drop=ALL',
             '--security-opt', 'no-new-privileges', '--label', 'cyd-sanal=1',
             '-v', '%s:/w/flash.bin:ro' % os.path.join(KLASOR, GORUNTU[self.tur]), '-v', '%s:/s' % SOKET,
