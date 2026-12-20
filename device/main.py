@@ -5,6 +5,7 @@
 import gc
 import sys
 import time
+from micropython import const
 
 BANNER = 'CYD Studio'
 
@@ -166,8 +167,8 @@ def _dosya_akit(srv):
 # asindirmaz. Guc kesilince sifirlanir (o zaten temiz bir baslangic).
 _BOOT_BASILDI = [False]
 _ACILIS_TAMPON = [None]       # acilis logosu cizim alani (heap temizken)
-_SAYAC_ESIK = 3
-_SAGLAM_MS = 20000
+_SAYAC_ESIK = const(3)
+_SAGLAM_MS = const(20000)
 
 
 def _boot_tusu(_p=None):
@@ -696,11 +697,43 @@ def _kabuk_baslat(srv, mgr, guvenli=None):
         # Kanca hep takili, kabuk mgr.kabuk'ta: panelden/ekrandan canli
         # acilip kapanir (server.kabuk_ac / kabuk_kapat), RAM aninda doner.
         mgr.kabuk = None
+        mgr.kabuk_uyur = False
+        import cyd
+        from machine import Pin
+        # Uykuda kabuk bellekte yok; uyandirici yalniz iki pin okur:
+        # dokunmatigin PENIRQ'su (basiliyken 0) ve BOOT. ~7-8 KB geri doner.
+        p_dok = Pin(cyd.TOUCH_IRQ, Pin.IN)
+        p_boot = Pin(0, Pin.IN, Pin.PULL_UP)
+        durum = [False, 0]             # [ekran projedeydi, sonraki deneme]
 
         def kabuk_tik():
             k = mgr.kabuk
             if k is not None:
                 k.tik()
+                if k.uyku == 2 and not k.gizli and not k.dokunuyor \
+                        and mgr.kabuk is k:
+                    import server
+                    server.kabuk_uyut(mgr)
+                return
+            if not mgr.kabuk_uyur:
+                return
+            boot = p_boot.value() == 0
+            sahip = bool(cyd.display_owner())
+            # proje ekrani birakinca da kabuk geri gelir (eskisi gibi)
+            birakti = durum[0] and not sahip
+            durum[0] = sahip
+            if not (boot or birakti or (not sahip and p_dok.value() == 0)):
+                return
+            now = time.ticks_ms()
+            if time.ticks_diff(now, durum[1]) < 0:
+                return
+            durum[1] = time.ticks_add(now, 2000)
+            try:
+                import server
+                server.kabuk_uyandir(mgr, boot)
+            except Exception as e:
+                mgr.kabuk = None
+                mgr.system('ekran kabugu uyanamadi: %s' % e)
         srv.bosta = kabuk_tik
         if settings.get('splash', True):
             try:

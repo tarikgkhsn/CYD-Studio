@@ -1580,8 +1580,9 @@ class Kabuk:
         self.ciz()
         self.tost('indirildi: %s' % kisa(', '.join(yazilan), 28), NANE)
 
-    def birak(self):
-        """Kabuk kapaniyor: tamponlari birak, ekrana kisa bir not yaz."""
+    def birak(self, sessiz=False):
+        """Kabuk kapaniyor: tamponlari birak, ekrana kisa bir not yaz
+        (sessiz: ekran uykuda bosaltiliyor, isik kapali kalir, yazi yok)."""
         global _ibuf
         _ibuf = None
         # BOOT kesmesi kabugun bagli metodunu tutuyordu: pin -> metot -> Kabuk
@@ -1597,6 +1598,8 @@ class Kabuk:
         self.dugmeler = []
         self.liste = []
         self.at = None
+        if sessiz:
+            return
         d = self.d
         try:
             cyd.backlight(True)

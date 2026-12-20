@@ -223,6 +223,7 @@ class Bulut:
         self._tampon = bytearray(256)
         self._son_bak = 0
         self._mq = bytearray()        # WebSocket'ten cikan MQTT baytlari
+        self._iri = False             # _al/_mq buyudu: bosalinca yenilenecek
         # ilk deneme acilistan 3 sn sonra: panel once ayaga kalksin
         self._sonraki = time.ticks_add(time.ticks_ms(), 3000)
         self.bitti = False
@@ -830,10 +831,22 @@ class Bulut:
                 self._son_gelen = simdi
                 if len(self._al) > 20000:
                     raise OSError('tampon tasti')
+            if len(self._al) > 512:
+                self._iri = True
             if self._al:
                 self._ws_cozu()
+            if len(self._mq) > 512:
+                self._iri = True
             if self._mq:
                 self._mqtt_cozu()
+            # Bosalan bytearray kapasitesini tutar (a[:] = a[n:] kucultmez):
+            # dosya parcasi gelince _al/_mq 3-6 KB'ye buyuyup oyle kaliyordu
+            # (olculdu, 20 Ara 2026: 6 KB okuma sonrasi bos tampon 6144 B
+            # tutuyordu). Buyuk bir gelisten sonra bos kalinca yenilenir.
+            if self._iri and not self._al and not self._mq:
+                self._iri = False
+                self._al = bytearray()
+                self._mq = bytearray()
             if self.s is None:
                 return
             if time.ticks_diff(simdi, self._son_giden) > self.CANLI * 1000 - 5000:

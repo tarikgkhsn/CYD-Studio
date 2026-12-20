@@ -5,11 +5,12 @@
 # light touches or fires on noise. PENIRQ is a hardware answer to the same
 # question. Pressure is still read and returned, just not used as the gate.
 from time import sleep_ms, ticks_ms, ticks_diff, ticks_add
+from micropython import const
 
-_CMD_X = 0xD0    # X position, 12-bit, power-down between conversions
-_CMD_Y = 0x90    # Y position
-_CMD_Z1 = 0xB0
-_CMD_Z2 = 0xC0
+_CMD_X = const(0xD0)    # X position, 12-bit, power-down between conversions
+_CMD_Y = const(0x90)    # Y position
+_CMD_Z1 = const(0xB0)
+_CMD_Z2 = const(0xC0)
 
 
 class XPT2046:

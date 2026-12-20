@@ -180,6 +180,22 @@ def backlight(on=True):
     display().backlight(on)
 
 
+def surucu_birak(isik=False):
+    """Ekran ve dokunmatik suruculerini birak (RAM geri doner). Arka isik
+    duz pine doner: isik=False ise kapali kalir. PWM de birakilir; ekran
+    yeniden olusunca parlaklik() onu bastan kurar."""
+    global _display, _touch, _bl_pwm
+    if _bl_pwm is not None:
+        try:
+            _bl_pwm.deinit()
+        except Exception:
+            pass
+        _bl_pwm = None
+    _display = None
+    _touch = None
+    Pin(TFT_BL, Pin.OUT, value=1 if isik else 0)
+
+
 def parlaklik(yuzde=None):
     """Arka isik parlakligi, %5..100. %100'de PWM acilmaz (duz pin)."""
     global _bl_pwm, _parlak

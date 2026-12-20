@@ -94,18 +94,44 @@ def kabuk_ac(m, guvenli=None):
         k.bekleyen_tost = 'guvenli acilis: projeler atlandi'
         k.ciz()
     m.kabuk = k
+    m.kabuk_uyur = False
     return True
+
+
+def kabuk_uyut(m):
+    """Ekran karardi (uyku): kabugu ve ekran/dokunmatik suruculerini bellekten
+    at, isik kapali kalir. Dokunus ya da BOOT (main.kabuk_tik) geri yukler.
+    Ayar 'acik' kalir; panel kabugu acik gorur."""
+    _kabuk_bosalt(m, sessiz=True)
+    m.kabuk_uyur = True
+
+
+def kabuk_uyandir(m, boot=False):
+    """Uykudan don: kabugu yeniden kur. Ilk dokunus sadece uyandirir (eylem
+    yok); BOOT ile uyanildiysa kabuk tusu kendisi isler (proje durdurma)."""
+    kabuk_ac(m)
+    k = m.kabuk
+    if boot:
+        k._ev = True
+    else:
+        k.dokunuyor = True
 
 
 def kabuk_kapat(m):
     """Ekran kabugunu simdi kapat; RAM'i aninda geri ver (ilke: kapali ozellik
     RAM tutmaz). Kabuk ve yalniz onun yukledigi moduller bellekten atilir."""
+    uyur = getattr(m, 'kabuk_uyur', False)
+    m.kabuk_uyur = False
+    _kabuk_bosalt(m, sessiz=uyur)      # uykudaysa ekran karanlik kalir
+
+
+def _kabuk_bosalt(m, sessiz=False):
     import sys
     k = getattr(m, 'kabuk', None)
     m.kabuk = None
     if k is not None:
         try:
-            k.birak()
+            k.birak(sessiz)
         except Exception:
             pass
     for ad in ('kabuk', 'atolye', 'logo_veri'):
@@ -118,8 +144,11 @@ def kabuk_kapat(m):
         import cyd
         import runtime
         if not getattr(cyd, '_ekran_proje', None) and not runtime.display_owner():
-            cyd._display = None
-            cyd._touch = None
+            if hasattr(cyd, 'surucu_birak'):
+                cyd.surucu_birak(not sessiz)
+            else:
+                cyd._display = None
+                cyd._touch = None
     except Exception:
         pass
     gc.collect()
@@ -196,7 +225,8 @@ def ayar_uygula(data, m, uzak=False):
 def ayarlar(m):
     """Bulut icin: ayarlarin su anki degerleri ve kartin yetenekleri."""
     d = {'splash': settings.get('splash', True), 'kabuk': hasattr(m, 'kabuk'),
-         'kabuk_acik': getattr(m, 'kabuk', None) is not None,
+         'kabuk_acik': getattr(m, 'kabuk', None) is not None
+         or getattr(m, 'kabuk_uyur', False),
          'web': not getattr(getattr(m, 'panel', None), 'kapali', False),
          'ekran': hasattr(m, 'kabuk'),
          'cihaz': dict((k, settings.get(k, v[0])) for k, v in _CIHAZ.items())}

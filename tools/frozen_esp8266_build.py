@@ -81,8 +81,11 @@ sed -i 's/^#define MICROPY_PY_BUILTINS_EXECFILE            (0)$/#define MICROPY_
 grep -n "MICROPY_PY_BUILTINS_EXECFILE" $HOME/micropython/ports/esp8266/mpconfigport.h
 echo "=== sahne ==="; ls $ST/modules | tr '\n' ' '; echo
 echo "=== derleme ==="
+# Eski imaj kalirsa bagalama hatasinda o kopyalanirdi (tee hatayi yutar).
+rm -f $HOME/micropython/ports/esp8266/build-ESP8266_GENERIC/firmware.bin $HOME/micropython/ports/esp8266/build-ESP8266_GENERIC/firmware.elf
+# USER_C_MODULES: cmod/halka (canli log halkasi, C surumu; micropython.mk).
 make -C $HOME/micropython/ports/esp8266 BOARD=ESP8266_GENERIC ESPTOOL=esptool \
-     FROZEN_MANIFEST=$ST/manifest.py -j8 2>&1 | tee $ST/build.log | grep -E "^MPY |error|Error|irom0text|^total" || true
+     FROZEN_MANIFEST=$ST/manifest.py USER_C_MODULES=$SRC/cmod -j8 2>&1 | tee $ST/build.log | grep -E "^MPY |error|Error|irom0text|^total" || true
 B=$HOME/micropython/ports/esp8266/build-ESP8266_GENERIC
 test -f $B/firmware.bin || { echo "FIRMWARE YOK - derleme basarisiz"; exit 1; }
 echo "=== dondurulan modullerimiz imajda mi ==="
