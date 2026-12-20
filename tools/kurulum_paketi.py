@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,12 +42,22 @@ def oku(yol):
         return f.read()
 
 
-def surum():
-    try:
-        return subprocess.run(['git', '-C', ROOT, 'log', '-1', '--format=%cs-%h'],
-                              capture_output=True, text=True).stdout.strip()
-    except Exception:
-        return ''
+# Kurulum sayfasinda secilebilen eski surumler: kart basina son ARSIV_SAYI surum.
+# Her surum firmware'i VE onunla uyumlu dosyalari (main.py, panel) birlikte tutar:
+# eski firmware'e yeni dosya yazmak karti bozar (eskisinde gomulu cyd_main yok).
+# Dosyalar ileride HermesStorage'a tasinacak; site yalniz paketteki url'yi izler.
+ARSIV_SAYI = 5
+
+
+def surum(tarih, sha):
+    # Git commit'inden degil firmware'in kendisinden: paket commit'ten once
+    # uretilince etiket bir adim geride kaliyordu (20 Ara 2026).
+    return '%s-%s' % (tarih, sha[:8])
+
+
+def cfg_surum():
+    m = re.search(r'^CFG_SURUM = (\d+)', oku(os.path.join(DEV, 'settings.py')), re.M)
+    return int(m.group(1)) if m else 1
 
 
 def paket(kart):
@@ -74,13 +83,50 @@ def paket(kart):
         if ad.endswith('.py'):
             ornek['projects/' + ad] = oku(os.path.join(sd, ad))
     m = re.search(rb'MicroPython v[0-9.]+[-\w]* on (\d{4}-\d{2}-\d{2})', veri)
+    tarih = m.group(1).decode() if m else ''
+    sha = hashlib.sha256(veri).hexdigest()
     return {
-        'kart': kart, 'cip': cip, 'surum': surum(), 'fw_tarih': m.group(1).decode() if m else '',
+        'kart': kart, 'cip': cip, 'surum': surum(tarih, sha), 'fw_tarih': tarih,
+        'cfg_surum': cfg_surum(),
         'firmware': {'url': '/assets/' + fw, 'adres': adres, 'boyut': len(veri),
-                     'sha256': hashlib.sha256(veri).hexdigest()},
+                     'sha256': sha},
         'ayar': json.loads(oku(os.path.join(bd, 'config.example.json'))),
         'dosyalar': dosyalar, 'ornekler': ornek, 'sil': sil,
     }
+
+
+def arsivle(kart, p, site_fw):
+    """Surumu arsive ekle: firmware assets/fw/<kart>/<surum>.bin, paket
+    assets/kurulum/arsiv/<kart>-<surum>.json; liste <kart>-surumler.json (yeni
+    once). Listeden dusen surumun dosyalari silinir."""
+    import shutil
+    kok = os.path.join(SITE, 'assets')
+    liste_yol = os.path.join(kok, 'kurulum', kart + '-surumler.json')
+    try:
+        with open(liste_yol, encoding='utf-8') as f:
+            liste = json.load(f)
+    except (OSError, ValueError):
+        liste = []
+    s = p['surum']
+    fw_yol = 'fw/%s/%s.bin' % (kart, s)
+    os.makedirs(os.path.join(kok, 'fw', kart), exist_ok=True)
+    os.makedirs(os.path.join(kok, 'kurulum', 'arsiv'), exist_ok=True)
+    if not os.path.exists(os.path.join(kok, fw_yol)):
+        shutil.copyfile(site_fw, os.path.join(kok, fw_yol))
+    a = dict(p, firmware=dict(p['firmware'], url='/assets/' + fw_yol))
+    with open(os.path.join(kok, 'kurulum', 'arsiv', '%s-%s.json' % (kart, s)), 'w', encoding='utf-8') as f:
+        json.dump(a, f, ensure_ascii=False, separators=(',', ':'))
+    liste = [x for x in liste if x['surum'] != s]
+    liste.insert(0, {'surum': s, 'fw_tarih': p['fw_tarih'], 'boyut': p['firmware']['boyut']})
+    for eski in liste[ARSIV_SAYI:]:
+        for yol in ('fw/%s/%s.bin' % (kart, eski['surum']),
+                    'kurulum/arsiv/%s-%s.json' % (kart, eski['surum'])):
+            try:
+                os.remove(os.path.join(kok, yol))
+            except OSError:
+                pass
+    with open(liste_yol, 'w', encoding='utf-8') as f:
+        json.dump(liste[:ARSIV_SAYI], f, separators=(',', ':'))
 
 
 def main():
@@ -98,6 +144,7 @@ def main():
         with open(yol, 'w', encoding='utf-8') as f:
             json.dump(p, f, ensure_ascii=False, separators=(',', ':'))
         ozet[kart] = {'fw_tarih': p['fw_tarih'], 'surum': p['surum']}
+        arsivle(kart, p, site_fw)
         print('%-8s %7d B  %d dosya + %d ornek  fw %d B' % (
             kart, os.path.getsize(yol), len(p['dosyalar']), len(p['ornekler']),
             p['firmware']['boyut']))
