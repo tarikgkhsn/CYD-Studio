@@ -194,8 +194,38 @@ def start_ap():
     return ip
 
 
+def _sanal():
+    try:
+        import cyd
+        return bool(cyd.OZELLIKLER.get('sanal'))
+    except Exception:
+        return False
+
+
+def lan_up(timeout=15):
+    """Sanal kart (QEMU): WiFi yok, ag QEMU'nun sanal Ethernet'inden (OpenETH,
+    firmware'de network.LAN'a eklenen dal: MDC/MDIO pinsiz DP83848). DHCP ile
+    adres alir; QEMU'nun kullanici agi 10.0.2.x verir."""
+    lan = network.LAN(phy_addr=1, phy_type=network.PHY_DP83848)
+    lan.active(True)
+    deadline = time.ticks_add(time.ticks_ms(), int(timeout * 1000))
+    while not lan.isconnected() or lan.ifconfig()[0] == '0.0.0.0':
+        if time.ticks_diff(deadline, time.ticks_ms()) <= 0:
+            return None
+        time.sleep_ms(200)
+    ip = lan.ifconfig()[0]
+    _state.update(mode='lan', ip=ip, ssid='sanal-eth')   # bekci yalniz 'sta'ya bakar
+    gunluk('sanal Ethernet: %s' % ip)
+    saat_ayarla()
+    return ip
+
+
 def up(timeout=15):
     """Try station mode, fall back to AP. Always returns an IP."""
+    if _sanal():
+        ip = lan_up(timeout)
+        if ip:
+            return ip, 'lan'
     ip = connect(timeout)
     if ip:
         return ip, 'sta'
