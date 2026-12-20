@@ -11,6 +11,8 @@
 #                C seviyesinde takiliyordu, olculdu 21 Ara 2026)
 # Gercek CYD modulu firmware'e 'cyd_gercek' adiyla gomulur; donanim disindaki
 # her sey (runtime yardimcilari, sabitler, i2c) oradan gelir.
+from binascii import hexlify as _hex   # modul yuklenirken bir kez: fonksiyon icinde tekrar
+# tekrar 'import binascii' koprunun is parcaciginda sanal karti kilitliyordu (QEMU, 21 Ara 2026)
 import cyd_gercek as _g
 from cyd_gercek import *   # noqa: F401,F403  sabitler, runtime yardimcilari
 import ili9341 as _ili
@@ -31,15 +33,22 @@ class SanalEkran:
         self._halka = [None] * self.KAYIT_EN
         self._i = 0
         self._n = 0
+        self.toplam = 0
         self.isik = True
         self._rot = 0
         self.width, self.height = 320, 240
         self.rotation(rotation, bgr)
 
     def _k(self, op):
+        # Ekrani tamamen kaplayan dolgu oncekileri gecersiz kilar: halka bastan
+        # (boylece son KAYIT_EN komut cogu projede ekranin tamamini yeniden cizer)
+        if op[0] == 'f' and op[1] <= 0 and op[2] <= 0 and op[3] >= self.width and op[4] >= self.height:
+            self._i = 0
+            self._n = 0
         self._halka[self._i] = op
         self._i = (self._i + 1) % self.KAYIT_EN
         self._n += 1
+        self.toplam += 1
         if self.kayit is not None:
             self.kayit.append(op)
 
@@ -200,12 +209,29 @@ def mount_sd(path='/sd'):
     return None
 
 
+def _site_bicimi(r):
+    """Kayit komutu -> sitenin ekran cizicisinin bicimi (ekran_izle._komutlar ile ayni;
+    bayt alanlari hex: JSON'a girer)."""
+    t = r[0]
+    if t == 't':
+        return ('t', r[2], r[3], r[4], r[5], r[6], r[1])
+    if t == 'y':
+        return ('y',) + tuple(r[1:7]) + (_hex(r[7]).decode(),)
+    if t == 'i':
+        return ('i', r[2], r[3], r[4], r[5], r[6], _hex(r[1]).decode())
+    if t == 'b':                       # resim: piksel yok, gri kutu
+        return ('f', r[1], r[2], r[3], r[4], 0x8410)
+    return r
+
+
 def sanal_durum():
-    """Sanal donanimin durumu (sanal kart API'si okur)."""
+    """Sanal donanimin durumu (sanal kart API'si okur). 'ekran.k' sitenin
+    cizicisine aynen verilir: son tam ekran dolgusundan bu yana komutlar."""
     d = _g._display
     return {'led': _sanal['led'], 'isik': _sanal['isik'], 'ses': list(_sanal['ses']),
             'ekran': None if d is None else {'w': d.width, 'h': d.height, 'isik': d.isik,
-                                             'cizim_sayisi': d._n, 'son': d.olaylar[-50:]},
+                                             'cizim': d.toplam,
+                                             'k': [_site_bicimi(r) for r in d.olaylar]},
             'ekran_projesi': _g.ekran_projesi()}
 
 

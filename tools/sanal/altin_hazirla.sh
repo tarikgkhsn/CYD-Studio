@@ -9,12 +9,12 @@
 set -e
 cd "$(dirname "$0")"
 ./hazirla.sh "${1:-micropython-esp32-sanal.bin}" >/dev/null
-cp flash.bin altin.bin
+cp flash.bin altin.yeni
 SK=$PWD/soket; mkdir -p $SK; rm -f $SK/altin.sock
 docker rm -f sk-altin >/dev/null 2>&1
-docker run -d --name sk-altin --network none --cpus=1 --memory=384m -v "$PWD":/w -v $SK:/s cyd-qemu-kucuk:1 \
+docker run -d --name sk-altin --user $(id -u):$(id -g) --network none --cpus=1 --memory=384m -v "$PWD":/w -v $SK:/s cyd-qemu-kucuk:1 \
   qemu-system-xtensa -nographic -machine esp32 -icount shift=3,sleep=on -accel tcg,tb-size=64 \
-  -drive file=/w/altin.bin,if=mtd,format=raw -nic none \
+  -drive file=/w/altin.yeni,if=mtd,format=raw -nic none \
   -serial unix:/s/altin.sock,server,wait=off -monitor none >/dev/null
 for i in $(seq 50); do test -S $SK/altin.sock && break; sleep 0.1; done
 python3 - <<'P'
@@ -30,4 +30,8 @@ print('altin hazir:', k.konsol[-2])
 P
 sleep 2
 docker rm -f sk-altin >/dev/null
+# Calisan kartlar flash'i dosyadan gerektikce okuyor: dosyayi alttan degistirmek
+# onlari bozar. Yeni goruntu tek hamlede yerine gecer; havuzu yeniden baslat.
+mv altin.yeni altin.bin
 ls -l altin.bin
+echo 'havuzu yenile: sudo systemctl restart cyd-sanal'
