@@ -1,6 +1,8 @@
 // _halka: canli log icin halka tampon. Mantik Rust'ta (rust/halka, no_std):
 // butun indeks/sinir hesaplari guvenli Rust; bu dosya yalniz MicroPython koprusu.
 //
+//   h = _halka.rtc()             RTC bellegindeki kalici alan (Python RAM'i harcamaz)
+//   _halka.rtc_korundu()         onceki acilisin satirlari korundu mu
 //   h = _halka.Halka(n)          n baytlik arena (Python yiginda TEK parca, bir kez)
 //   h.ekle(kaynak, satir) -> sira
 //   h.oku(sonra, kaynak=None) -> ([(sira, kaynak, satir), ...], son_sira)
@@ -13,6 +15,16 @@
 #include "py/runtime.h"
 #include "py/obj.h"
 #include "py/objstr.h"
+#include "esp_attr.h"
+
+// RTC yavas belleginde (ESP32'de iki cekirdekten de erisilir) kalici log alani:
+// Python yigininin disinda, resetten sonra da korunur (cokme sonrasi son satirlar
+// gorulur); guc kesilince rastgele olur, acilista Rust dogrular, tutarsizsa sifirlar.
+// Boyut firmware ayarlariyla birlikte secildi: RTC.memory() 64 bayt, ULP payi 512.
+#ifndef HALKA_RTC_BOYUT
+#define HALKA_RTC_BOYUT (7168)
+#endif
+static RTC_NOINIT_ATTR uint32_t halka_rtc_alan[HALKA_RTC_BOYUT / 4];
 
 // Rust (libcyd_halka.a)
 typedef void (*halka_geri_t)(void *ctx, uint32_t sira, const uint8_t *k, size_t kn, const uint8_t *m, size_t mn);
@@ -133,9 +145,31 @@ static MP_DEFINE_CONST_DICT(halka_locals, halka_locals_table);
 static MP_DEFINE_CONST_OBJ_TYPE(halka_type, MP_QSTR_Halka, MP_TYPE_FLAG_NONE,
     make_new, halka_make_new, locals_dict, &halka_locals);
 
+// Tekil RTC nesnesi: GC disinda (statik), alan RTC'de. Ilk cagrida dogrulanir.
+static halka_obj_t halka_rtc_nesne = { { &halka_type }, (uint8_t *)halka_rtc_alan, HALKA_RTC_BOYUT };
+static int halka_rtc_acildi = -2;      // -2: henuz acilmadi, 0: satirlar korundu, 1: sifirlandi
+
+static mp_obj_t halka_rtc_m(void) {
+    if (halka_rtc_acildi == -2) {
+        halka_rtc_acildi = halka_ac(halka_rtc_nesne.a, halka_rtc_nesne.n);
+    }
+    if (halka_rtc_acildi < 0) {
+        return mp_const_none;
+    }
+    return MP_OBJ_FROM_PTR(&halka_rtc_nesne);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(halka_rtc_obj, halka_rtc_m);
+
+static mp_obj_t halka_rtc_korundu_m(void) {
+    return mp_obj_new_bool(halka_rtc_acildi == 0);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(halka_rtc_korundu_obj, halka_rtc_korundu_m);
+
 static const mp_rom_map_elem_t halka_module_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR__halka) },
     { MP_ROM_QSTR(MP_QSTR_Halka), MP_ROM_PTR(&halka_type) },
+    { MP_ROM_QSTR(MP_QSTR_rtc), MP_ROM_PTR(&halka_rtc_obj) },
+    { MP_ROM_QSTR(MP_QSTR_rtc_korundu), MP_ROM_PTR(&halka_rtc_korundu_obj) },
 };
 static MP_DEFINE_CONST_DICT(halka_module_globals, halka_module_globals_table);
 

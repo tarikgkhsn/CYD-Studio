@@ -18,3 +18,4 @@ __pycache__/
 tools/__tek_satir_main.py
 rust/*/target/
 rust/*/libcyd_*.a
+tools/__tek_satir_boot.py

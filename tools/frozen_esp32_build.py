@@ -96,6 +96,8 @@ rm -rf $ST && mkdir -p $ST/modules
 if [ "STOK_MU" != "1" ]; then
   for f in CEKIRDEK_LISTE; do cp $SRC/device/$f.py $ST/modules/; done
   cp $SRC/device/main.py $ST/modules/cyd_main.py   # main.py gomulu: kartta tek satir kalir
+  cp $SRC/device/boot.py $ST/modules/cyd_boot.py   # boot.py gomulu: kartta tek satir
+  cp $SRC/device/usbkopru.py $ST/modules/          # USB koprusu gomulu
   cp $SRC/boards/BOARD_ADI/*.py $ST/modules/
 fi
 rm -rf $BD && mkdir -p $BD
@@ -107,6 +109,8 @@ if [ "STOK_MU" != "1" ]; then
 cat >> $BD/mpconfigboard.h <<'EOF'
 // Sabit Python heap'i: otomatik buyume (ikiye katlama) DRAM'i yutuyordu.
 #define MICROPY_GC_INITIAL_HEAP_SIZE (HEAP_KB_DEGERI * 1024)
+// RTC.memory() 64 bayt: RTC yavas bellegi canli log alanina (_halka.rtc) kalir.
+#define MICROPY_HW_RTC_USER_MEM_MAX (64)
 #define MICROPY_GC_SPLIT_HEAP_AUTO (0)
 // py/mpconfig.h bunlari yalniz AUTO acikken tanimliyor; main.c yine kullaniyor.
 #define MP_PLAT_ALLOC_HEAP(size) malloc(size)
@@ -142,6 +146,7 @@ EOF
 # siradan HTTPS sunuculari bozulmasin.
 cat > $BD/sdkconfig.cyd <<'SDKEOF'
 CONFIG_MBEDTLS_SSL_PROTO_DTLS=n
+CONFIG_ULP_COPROC_RESERVE_MEM=512
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
 CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT=y

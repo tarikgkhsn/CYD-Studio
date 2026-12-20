@@ -60,10 +60,47 @@ impl<'a> Halka<'a> {
             return None;
         }
         let mut h = Halka { a };
-        if h.a[0..4] != SIHIR || h.bas() >= h.kap() || h.dolu() > h.kap() {
+        if h.a[0..4] != SIHIR || h.bas() >= h.kap() || h.dolu() > h.kap()
+            || (h.adet() as usize).saturating_mul(KAYIT_BAS) > h.dolu() {
             h.sifirla();
         }
         Some(h)
+    }
+
+    /// Bütün kayıtları baştan sona yürüyüp tutarlılığı denetle. Arena resetten sonra da
+    /// korunan bir bellekte (RTC) durabilir: güç gidip gelince içi rastgele, yarım yazılmış
+    /// bir kayıt da olabilir. Açılışta bir kez çağrılır; tutarsızsa arena sıfırlanır.
+    pub fn dogrula(&mut self) -> bool {
+        let kap = self.kap();
+        let mut yer = self.bas();
+        let mut toplam = 0usize;
+        for _ in 0..self.adet() {
+            let (_, ku, mu) = match self.baslik(yer) { Some(x) => x, None => { self.sifirla(); return false; } };
+            let n = KAYIT_BAS + ku + mu;
+            toplam += n;
+            if toplam > self.dolu() {
+                self.sifirla();
+                return false;
+            }
+            yer = (yer + n) % kap;
+        }
+        if toplam != self.dolu() {
+            self.sifirla();
+            return false;
+        }
+        true
+    }
+
+    /// Kayıt başlığı geçerli mi (bozuk uzunluk okunursa dilim taşmasın).
+    fn baslik(&self, yer: usize) -> Option<(u32, usize, usize)> {
+        let mut b = [0u8; KAYIT_BAS];
+        self.oku_halka(yer, &mut b);
+        let ku = b[4] as usize;
+        let mu = u16::from_le_bytes([b[5], b[6]]) as usize;
+        if ku > KAYNAK_EN || mu > METIN_EN {
+            return None;
+        }
+        Some((u32::from_le_bytes([b[0], b[1], b[2], b[3]]), ku, mu))
     }
 
     pub fn sifirla(&mut self) {
@@ -100,12 +137,6 @@ impl<'a> Halka<'a> {
         self.a[BAS..BAS + kalan].copy_from_slice(&kaynak[ilk..]);
     }
 
-    fn kayit_boyu(&self, yer: usize) -> usize {
-        let mut b = [0u8; KAYIT_BAS];
-        self.oku_halka(yer, &mut b);
-        KAYIT_BAS + b[4] as usize + u16::from_le_bytes([b[5], b[6]]) as usize
-    }
-
     /// Boş arenanın sıra sayacını ayarla (boyut değişince satırlar taşınırken numaralar korunsun).
     /// Arena boş değilse dokunmaz: var olan kayıtların sırası bozulmasın.
     pub fn sira_ata(&mut self, sira: u32) -> bool {
@@ -121,7 +152,10 @@ impl<'a> Halka<'a> {
         if self.adet() == 0 {
             return;
         }
-        let n = self.kayit_boyu(self.bas());
+        let n = match self.baslik(self.bas()) {
+            Some((_, ku, mu)) if KAYIT_BAS + ku + mu <= self.dolu() => KAYIT_BAS + ku + mu,
+            _ => { self.sifirla(); return; }       // bozuk: baştan başla, takılma
+        };
         let yeni = (self.bas() + n) % self.kap();
         let dolu = self.dolu() - n;
         let adet = self.adet() - 1;
@@ -136,6 +170,7 @@ impl<'a> Halka<'a> {
         let metin = kisalt(metin, METIN_EN);
         let n = KAYIT_BAS + kaynak.len() + metin.len();
         while self.kap() - self.dolu() < n {
+            if self.adet() == 0 { self.sifirla(); break; }
             self.dusur();
         }
         let sira = self.sira().wrapping_add(1);
@@ -160,14 +195,10 @@ impl<'a> Halka<'a> {
         let mut yer = self.bas();
         let mut tampon = [0u8; KAYIT_BAS + KAYNAK_EN + METIN_EN];
         for _ in 0..self.adet() {
-            let mut b = [0u8; KAYIT_BAS];
-            self.oku_halka(yer, &mut b);
-            let sira = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-            let ku = b[4] as usize;
-            let mu = u16::from_le_bytes([b[5], b[6]]) as usize;
+            let (sira, ku, mu) = match self.baslik(yer) { Some(x) => x, None => return };
             let n = KAYIT_BAS + ku + mu;
             // Sıra numarası taşsa da (2^32 satır) doğru karşılaştır
-            if (sira.wrapping_sub(sonra) as i32) > 0 {
+            if sonra == 0 || (sira.wrapping_sub(sonra) as i32) > 0 {
                 self.oku_halka(yer, &mut tampon[..n]);
                 f(sira, &tampon[KAYIT_BAS..KAYIT_BAS + ku], &tampon[KAYIT_BAS + ku..n]);
             }
@@ -195,7 +226,8 @@ unsafe fn oku<'a>(p: *const u8, n: usize) -> &'a [u8] {
 /// Arenayı hazırla (geçersizse sıfırla). 0: tamam, -1: arena küçük.
 #[no_mangle]
 pub unsafe extern "C" fn halka_ac(a: *mut u8, n: usize) -> i32 {
-    match dilim(a, n).and_then(Halka::ac) { Some(_) => 0, None => -1 }
+    // 0: tamam (var olan satırlar korundu ya da boştu), 1: tutarsızdı, sıfırlandı, -1: arena küçük
+    match dilim(a, n).and_then(Halka::ac) { Some(mut h) => if h.dogrula() { 0 } else { 1 }, None => -1 }
 }
 
 #[no_mangle]
@@ -299,6 +331,33 @@ mod testler {
         let h = Halka::ac(&mut a).unwrap();
         assert_eq!(h.adet(), 0);
         assert!(hepsi(&h, 0).is_empty());
+    }
+
+    #[test]
+    fn bozuk_icerik_paniklemez_sifirlanir() {
+        // RTC'de resetten sonra yarım kalmış ya da rastgele içerik: hiçbir yol panik yapmamalı
+        let mut a = [0u8; 2048];
+        {
+            let mut h = Halka::ac(&mut a).unwrap();
+            for i in 0..40u32 { h.ekle(b"p.py", std::format!("satir {}", i).as_bytes()); }
+        }
+        for tohum in 0..300u32 {
+            let mut b = a;
+            let mut x = tohum.wrapping_mul(2654435761) | 1;
+            for _ in 0..30 {
+                x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+                let i = 4 + (x as usize % (b.len() - 4));   // başlık dahil her yer bozulabilir
+                b[i] = (x >> 8) as u8;
+            }
+            let mut h = Halka::ac(&mut b).unwrap();
+            let _ = hepsi(&h, 0);                // doğrulamadan önce de okuma panik yapmamalı
+            let _ = h.dogrula();
+            let _ = hepsi(&h, 0);
+            for i in 0..50u32 { h.ekle(b"q.py", std::format!("yeni {}", i).as_bytes()); }
+            let v = hepsi(&h, 0);
+            assert_eq!(v.last().unwrap().2, b"yeni 49");
+            assert!(h.dogrula());
+        }
     }
 
     #[test]

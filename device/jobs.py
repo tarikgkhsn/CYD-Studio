@@ -498,6 +498,12 @@ def _halka_yap(satir, eski=None):
         import _halka
     except ImportError:
         return None
+    # RTC bellegi (yeni firmware): Python RAM'i hic harcamaz, resetten sonra da
+    # korunur; boyutu sabit (~7 KB), satir ayari ona sigdigi kadar.
+    r = getattr(_halka, 'rtc', None)
+    r = r() if r else None
+    if r is not None:
+        return r
     # 80 bayt/satir: 100 satirlik ayar 8 KB (eski liste 100 satirda ~12 KB
     # tutuyordu, olculdu 20 Ara 2026); uzun satirlar azsa daha cok satir sigar.
     h = _halka.Halka(max(1024, satir * 80))
@@ -515,6 +521,17 @@ class Manager:
         self._log = []
         self._halka = _halka_yap(MAX_LOG)
         self._seq = 0
+        self._halka_rtc = False
+        try:
+            import _halka
+            self._halka_rtc = self._halka is not None and self._halka is _halka.rtc()
+            if self._halka_rtc:
+                self._seq = self._halka.son()
+                if _halka.rtc_korundu() and self._halka.adet():
+                    # (kilit henuz yok: dogrudan halkaya)
+                    self._seq = self._halka.ekle('sistem', '--- yeniden baslatildi; ustteki satirlar onceki acilistan ---')
+        except Exception:
+            pass
         self._lock = kilit()
         self.panel = None          # Server kendini buraya kaydeder
         self._bekci = False
@@ -715,8 +732,8 @@ class Manager:
     def log_boyutla(self, satir):
         """Canli log satir sayisi degisti (panel ayari): halka yeni boyutta,
         satirlar ve sira numaralari korunur."""
-        if self._halka is None:
-            return
+        if self._halka is None or self._halka_rtc:
+            return                    # RTC alani sabit: Python RAM'i harcamaz
         with self._lock:
             self._halka = _halka_yap(satir, self._halka)
 
