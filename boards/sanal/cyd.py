@@ -26,19 +26,29 @@ class SanalEkran:
 
     def __init__(self, rotation=0, bgr=False):
         self.kayit = None
-        self.olaylar = []
+        # Sabit halka: emulasyon yavas (gercek kartin ~1/5'i); her cizimde listenin
+        # basindan silmek cember ceken projeyi bogup karti cevapsiz birakiyordu.
+        self._halka = [None] * self.KAYIT_EN
+        self._i = 0
+        self._n = 0
         self.isik = True
         self._rot = 0
         self.width, self.height = 320, 240
         self.rotation(rotation, bgr)
 
     def _k(self, op):
-        o = self.olaylar
-        o.append(op)
-        if len(o) > self.KAYIT_EN:
-            del o[:len(o) - self.KAYIT_EN]
+        self._halka[self._i] = op
+        self._i = (self._i + 1) % self.KAYIT_EN
+        self._n += 1
         if self.kayit is not None:
             self.kayit.append(op)
+
+    @property
+    def olaylar(self):
+        """Son KAYIT_EN cizim komutu, eskiden yeniye."""
+        if self._n < self.KAYIT_EN:
+            return self._halka[:self._n]
+        return self._halka[self._i:] + self._halka[:self._i]
 
     def reset(self):
         pass
@@ -195,7 +205,7 @@ def sanal_durum():
     d = _g._display
     return {'led': _sanal['led'], 'isik': _sanal['isik'], 'ses': list(_sanal['ses']),
             'ekran': None if d is None else {'w': d.width, 'h': d.height, 'isik': d.isik,
-                                             'son': list(d.olaylar[-50:])},
+                                             'cizim_sayisi': d._n, 'son': d.olaylar[-50:]},
             'ekran_projesi': _g.ekran_projesi()}
 
 
