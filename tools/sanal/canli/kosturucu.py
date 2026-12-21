@@ -166,6 +166,24 @@ class CanliKart:
                 if s.oturum:
                     s.k.ilet(s.oturum, satir)
         s.sok = None
+        cikis = os.path.join(s.dizin, 's', 'cikis'); neden = None
+        try:
+            with open(cikis) as f: neden = f.read().strip()
+            os.unlink(cikis)
+        except OSError:
+            pass
+        if neden and neden.startswith('reset') and not s.kasitli and not s.bitti:
+            # Kart resetlendi: ayni flash'la soguk ac (gercek guc dongusu). Dongu korumasi: 2 dk'da en cok 5.
+            n = time.time(); s.resetler = [x for x in getattr(s, 'resetler', []) if n - x < 120] + [n]
+            if len(s.resetler) > 5:
+                s.hazir = False
+                s.k.olay(s, 'reset_dongusu', '2 dakikada %d reset: kart durduruldu' % len(s.resetler))
+                s.k.durum(s, 'coktu', neden='Kart sürekli yeniden başlıyor (2 dakikada 5\'ten fazla). Kodunu düzeltip gücü yeniden ver.')
+                if not s.oturum: s.kapat()
+                return
+            subprocess.run(['docker', 'rm', '-f', s.ad], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            s.ac(); s.k.durum(s, 'aciliyor', neden=neden)
+            return
         if not s.kasitli and not s.bitti:
             # biz kapatmadik: QEMU/kart.py oldu
             durum = subprocess.run(['docker', 'inspect', '-f', '{{.State.ExitCode}} {{.State.OOMKilled}}', s.ad],

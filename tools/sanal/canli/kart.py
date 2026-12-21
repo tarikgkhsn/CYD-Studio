@@ -258,9 +258,11 @@ class Kart:
             if t.startswith('rst:'):
                 kod = t[4:].split()[0] if len(t) > 4 else '?'
                 s.asama_kur('rom')
-                if time.time() - getattr(s, 'istenen_reset', 0) < 10:
-                    s.istenen_reset = 0; s.gonder({'t': 'asama', 'd': 'rom', 'neden': 'en'})   # bilerek: olay degil
-                elif kod != '0x1': s.olay('reset', s.RESET.get(kod, kod) + ' | ' + t)
+                if kod != '0x1':
+                    # Sicak reset (machine.reset, bekci, panik sonrasi): lcgamboa'nin QEMU ici reseti Wi-Fi gibi
+                    # aygitlari temiz sifirlamiyor, kart acilista takiliyor (21 Ara 2026). Gercek guc dongusu yap.
+                    s.olay('reset', s.RESET.get(kod, kod) + ' | ' + t)
+                    s.guc_dongusu(s.RESET.get(kod, kod))
             elif t.startswith('MicroPython v'): s.asama_kur('micropython')
             elif t.startswith('=== CYD Studio ==='): s.asama_kur('cyd')
             elif t.startswith('[ag]') and 'baglandi' in t: s.asama_kur('wifi')
@@ -270,6 +272,15 @@ class Kart:
             elif t.startswith('[sunucu] !!!'): s.olay('sunucu_hatasi', t)
             elif 'MemoryError' in t: s.olay('bellek', t)
             elif t.startswith('Brownout'): s.olay('brownout', t)
+
+    def guc_dongusu(s, neden):
+        """Kosturucu ayni flash'la sogugu acar (dosyalar ve ayarlar kalir; RTC bellegi silinir)."""
+        try:
+            with open(os.path.join(os.path.dirname(s.a.soket), 'cikis'), 'w') as f: f.write('reset ' + neden)
+        except OSError:
+            pass
+        s.gonder({'t': 'asama', 'd': 'rom', 'neden': neden})
+        os._exit(75)
 
     def nabiz(s, cpu):
         n = time.time()
@@ -351,8 +362,7 @@ class Kart:
         elif t == 'adc': s.adc(int(m['g']), int(m['v']))
         elif t == 'dokun' and s.ili: s.dokun(float(m['x']), float(m['y']), m.get('bas'))
         elif t == 'reset':
-            s.istenen_reset = time.time()        # QEMU reseti kartta 'bekci (TG0WDT)' gorunur: kullanicinin EN'i
-            s.lib.qemu_system_reset_request(3)
+            s.guc_dongusu('en')
         elif t == 'cihaz' and m.get('tur') == 'dht22':
             d = m.get('d') or {}; g = int(m['g'])
             s.cihaz[m['id']] = ('dht22', g)
