@@ -66,3 +66,16 @@ Panelin statik dosyalari (`index.html`, belgeler) `paket_<kart>.json`'dan verili
 - Normal kipte 10 okumanin ~4'u basarili (emulator ceviri takilmalari 100 us penceresini kaciriyor).
   Komut sayaciyla (`--icount 3`) 8/10; kart ~2,5x yavas. Sitede DHT22 eklenince kart bu kipte
   yeniden acilir (`{"t":"hassas","acik":true}`), dosyalar korunur.
+
+## Altin goruntuleri yeniden uretmek (21 Ara 2026)
+
+Firmware degisince (`firmware/*.bin`) altin goruntuler yenilenir. Bos 4 MB flash'a firmware konur (ESP32 0x1000,
+C3 0x0), sonra `kart.py --kur paket_<kart>.json` kurulum paketini ham REPL'den yazar. Paketin `ayar`'inda sanal
+karta ozgu degerler olmali (yoksa kart AP kipine duser, panel bekcisi projeyi baslatirken karti resetler):
+
+    CYD / OLED / DevKit: {"wifi": true, "ssid": "PICSimLabWifi", "password": "", "ble": false, "hostname": "sanal",
+                          "internetsiz": true, "panel_bekci_sn": 90}
+    C3:                  {"cpu_freq": 160, "wifi": false, "panel_bekci_sn": 90}   (emule C3'te Wi-Fi yok)
+
+Ayni paketler `/opt/cyd-runner/canli/paket_<kart>.json` olarak panelin statik dosyalari icin de kullanilir.
+Yerine koyarken yanina kopyala + `mv`; sonra `yayinla.sh ... --kosturucu` (havuz yeni goruntuden dolar).
