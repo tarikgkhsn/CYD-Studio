@@ -166,6 +166,8 @@ reddedilir. Kapatmak: `config.json` → `ntp: false`.
 **Durdurma:** `should_stop()` dinleyen 3 sn içinde çıkar; dinlemeyen normal
 görev iptal edilir (`finally` çalışır); hiç `await` etmeyen proje ortak
 çalışanı kilitler → 5 sn sonra kart resetlenir (panel bu sırada cevap verir).
+Durdur'dan sonraki ilk `sleep` `False` döner (temizliğini yap); proje yine
+uyumak isterse orada biter: `while True: ... time.sleep(1)` da durur.
 Thread'de: tek çalışan oysa reset, başkaları varsa "takıldı" + zorla düğmesi.
 
 ESP8266: N = sunucunun asyncio döngüsünde görev (thread yok, T cipi yok), S var.
