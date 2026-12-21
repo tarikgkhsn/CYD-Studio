@@ -73,5 +73,5 @@ esp-generate 2.0 sablonu (esp-hal 1.2, no_std) + esp-println (UART). `ornek.rs` 
 ## Kosturucu ile
 
 `kosturucu.py` `DILLER`: kapsayici `--user`, `--network none`, `--cap-drop=ALL`, `no-new-privileges`,
-`--pids-limit=512`, `/tmp` ve `/w` boyutlu tmpfs, `--rm`; Arduino ve IDF ayrica `--read-only`
+`--pids-limit=512`, `/tmp` ve `/w` boyutlu tmpfs (`/w` mode=1777: kosturucu root degil), `--rm`; Arduino ve IDF ayrica `--read-only`
 (cargo `CARGO_HOME`'a kilit yazar).

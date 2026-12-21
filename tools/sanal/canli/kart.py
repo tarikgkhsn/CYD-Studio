@@ -155,13 +155,16 @@ class Kart:
 
     def seri_gonder(s, b):
         # uart_receive BQL'i kendisi almaz: almadan cagirmak QEMU'yu dusurur (tcg assert)
-        # QEMU UART FIFO'su 128 bayt ve akis denetimi yok: kucuk parca, kisa ara
+        # QEMU UART FIFO'su 128 bayt ve akis denetimi yok: kucuk parca, ara. Kartin koprusu stdin'i Python'da
+        # bayt bayt okur; MicroPython'un stdin tamponu 260 bayt ve emule islemci yavas: 10 ms arayla (3,2 KB/sn)
+        # kart mesgulken tampon tasiyor, bayt dusuyordu (olculdu 21 Ara 2026: kisilmis islemcide 24 istekten 10'u
+        # kayboldu). 30 ms (~1 KB/sn) ile tasmiyor.
         for i in range(0, len(b), 32):
             x = bytes(b[i:i + 32])
             s.lib.bql_lock_impl(b'kart.py', 0)
             try: s.lib.qemu_picsimlab_uart_receive(0, x, len(x))
             finally: s.lib.bql_unlock()
-            time.sleep(0.01)
+            time.sleep(0.03)
 
     # ---- calistir ----
     def baslat(s):
@@ -339,8 +342,25 @@ class Kart:
     def http_kopru(s, m):
         """Istegi karta USB koprusu cercevesiyle gonder; cevap (ham HTTP) seri akistan toplanir. Kartin koprusu
         bir istegi bitirmeden yenisini almaz ve ust uste binen cerceveler bozuluyordu: istekler sirayla."""
-        with s.kopru_sira:
-            return s._http_kopru(m)
+        # Kuyrukta uzun bekleyen istegi tarayici coktan birakmistir: yigilmasin, hemen hata ver
+        if not s.kopru_sira.acquire(timeout=15):
+            raise TimeoutError('kopru mesgul')
+        try:
+            # Cerceve bozulabilir (kart mesgulken stdin tamponu tasar, bayt duser): cevap gelmez ya da kart
+            # "usb kopru hatasi" (base64/JSON bozuk) der. Yarim satiri kapatip, tekrari guvenli istekte 2 kez daha dene.
+            yol = (m.get('yol') or '/').split('?')[0]
+            guvenli = m.get('m', 'GET') == 'GET' or yol in ('/api/save', '/api/stop', '/api/settings')
+            for deneme in range(3):
+                try:
+                    kod, h, g = s._http_kopru(m)
+                    if kod == 500 and g.startswith(b'usb kopru hatasi') and guvenli and deneme < 2:
+                        raise TimeoutError('cerceve bozuk')
+                    return kod, h, g
+                except TimeoutError:
+                    if not guvenli or deneme == 2: raise
+                    s.seri_gonder(b'\n'); time.sleep(0.3)
+        finally:
+            s.kopru_sira.release()
 
     def _http_kopru(s, m):
         with s.kopru_kilit:
@@ -354,8 +374,13 @@ class Kart:
                 raise ValueError('buyuk govde koprude degil Wi-Fi\'den gider')
             if govde:
                 istek['b'] = base64.b64encode(govde).decode()
-            s.seri_gonder(b'~CYD~' + kim.encode() + b'~' + base64.b64encode(json.dumps(istek).encode()) + b'\n')
-            if not k['bitti'].wait(float(m.get('sn', 60))): raise TimeoutError('kopru cevap vermedi')
+            cerceve = b'~CYD~' + kim.encode() + b'~' + base64.b64encode(json.dumps(istek).encode()) + b'\n'
+            s.seri_gonder(cerceve)
+            # Cevap ya gelir ya cerceve kaybolmustur: 60 sn beklemek kuyrugu kilitliyordu. Kart islemesi icin pay
+            # (kayit flash'a yazar) + cevabin seri hizinda gelmesi.
+            uzun = yol.startswith('/api/eval')               # kullanicinin kodu: kendi suresi
+            if not k['bitti'].wait(float(m.get('sn', 60)) if uzun else min(float(m.get('sn', 60)), 8.0)):
+                raise TimeoutError('kopru cevap vermedi')
             ham = k['g']; bas, _, g = ham.partition(b'\r\n\r\n')
             satirlar = bas.split(b'\r\n'); kod = int(satirlar[0].split()[1])
             h = {}

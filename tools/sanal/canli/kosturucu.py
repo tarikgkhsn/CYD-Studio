@@ -416,7 +416,7 @@ class Kosturucu:
                        '-e', 'ARDUINO_DIRECTORIES_DOWNLOADS=/tmp/staging',
                        '-v', '%s/k:/k' % dz, '-v', '%s/cikti:/cikti' % dz]
                 if salt: arg.append('--read-only')
-                if dil != 'arduino': arg += ['--tmpfs', '/w:size=3g,exec']      # sablon derlendigi yola kopyalanir
+                if dil != 'arduino': arg += ['--tmpfs', '/w:size=3g,exec,mode=1777']      # sablon derlendigi yola kopyalanir
                 arg.append(imaj())
                 if dil == 'arduino':
                     arg += ['timeout', str(sure), 'arduino-cli', 'compile', '--fqbn', s.FQBN.get(k.tur, s.FQBN['devkit']),
