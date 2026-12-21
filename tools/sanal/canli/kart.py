@@ -87,7 +87,9 @@ class Kart:
 
         def dir_pin(slot, v):
             g = slot - 1
-            if 0 <= g < NPIN: s.yon[g] = v
+            if 0 <= g < NPIN:
+                s.yon[g] = v
+                if v: degisen.add(g)        # cikisa donen pin: seviyesi degismese de bildir (LED'ler)
 
         def spi(bus, ev):
             if ev & 0xFF:
