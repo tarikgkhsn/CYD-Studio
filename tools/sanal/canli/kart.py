@@ -305,11 +305,12 @@ class Kart:
             time.sleep(15)
             if not s.a.wifi or s.a.tur == 'c3' or s.asama != 'hazir': continue
             try:
-                c = http.client.HTTPConnection('127.0.0.1', s.a.http_port, timeout=10)
+                sn = 25 if s.a.icount is not None else 10      # hassas kip ~2 kat yavas
+                c = http.client.HTTPConnection('127.0.0.1', s.a.http_port, timeout=sn)
                 c.request('GET', '/api/caps'); c.getresponse().read(); ok = True
             except Exception:
                 ok = False
-            if s.http_ok is not False and not ok: s.olay('yanit_yok', 'kartin web sunucusu 10 sn icinde cevap vermedi')
+            if s.http_ok is not False and not ok: s.olay('yanit_yok', 'kartin web sunucusu %d sn icinde cevap vermedi' % sn)
             s.http_ok = ok
 
     # ---- USB koprusu: panel istekleri seri porttan (emule Wi-Fi ~3 KB/sn; kartin seri cikisi sinirsiz) ----
