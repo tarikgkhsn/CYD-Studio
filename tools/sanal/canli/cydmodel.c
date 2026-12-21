@@ -87,6 +87,7 @@ static void ili(int dc, uint8_t b) {
 /* ---- XPT2046 (yazilim SPI) ---- */
 static int dk_var, dk_sck = 25, dk_mosi = 32, dk_miso = 39, dk_cs = 33, dk_irq = 36;
 static volatile int dk_basili, dk_hx, dk_hy;
+static volatile uint32_t dk_okuma;   /* basiliyken X okumasi sayisi: tiklama karta ulasti mi */
 static int dk_giris, dk_bit, dk_cikis, dk_cbit, dk_son;
 
 static void miso(int v) { if (set_pin) set_pin(dk_miso + 1, v); }
@@ -98,7 +99,7 @@ static void dokunmatik(int g, int v) {
         dk_giris = (dk_giris << 1) | (pin[dk_mosi] & 1); dk_bit++;
         if (dk_bit == 8 && (dk_giris & 0x80)) {
             int k = (dk_giris >> 4) & 7, d = 0;
-            if (k == 5) d = dk_basili ? dk_hx : 0;
+            if (k == 5) { d = dk_basili ? dk_hx : 0; if (dk_basili) dk_okuma++; }
             else if (k == 1) d = dk_basili ? dk_hy : 0;
             else if (k == 3) d = dk_basili ? 400 : 0;
             else if (k == 4) d = dk_basili ? 3000 : 4095;
@@ -228,6 +229,7 @@ void cm_ili(int cs, int dc) { ili_var = 1; ili_cs = cs; ili_dc = dc; }
 void cm_dokunmatik(int sck, int mosi, int miso_, int cs, int irq) {
     dk_var = 1; dk_sck = sck; dk_mosi = mosi; dk_miso = miso_; dk_cs = cs; dk_irq = irq;
 }
+uint32_t cm_dokun_okuma(void) { return dk_okuma; }
 void cm_dokun(int hx, int hy, int basili) { dk_hx = hx; dk_hy = hy; dk_basili = basili; }
 uint64_t cm_degisen(void) { uint64_t d = degisen; degisen &= ~d; return d; }
 int cm_pin(int g) { return (g >= 0 && g < NPIN) ? pin[g] : 0; }

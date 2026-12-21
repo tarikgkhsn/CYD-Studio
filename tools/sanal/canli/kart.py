@@ -71,12 +71,16 @@ class Kart:
         s.cm.cm_baslat.argtypes = [ctypes.c_void_p] * 3
         s.cm.cm_degisen.restype = ctypes.c_uint64
         s.cm.cm_fb.restype = ctypes.POINTER(ctypes.c_uint8)
+        s.cm.cm_dokun_okuma.restype = ctypes.c_uint32
         s.seri = bytearray(); s.kilit = threading.Lock()
         s.i2c = {}                          # adres -> model
         s.cihaz = {}                        # id -> model
         s.ekranlar = []; s.istemci = None; s.yaz_kilit = threading.Lock()
         s.hazir = False; s.giris = {}; s.adc_d = {}
         s.rmt = {}                          # kanal -> [bitler, son zaman]
+        s.akis = True                       # ekran gonderilsin mi (izleyen yoksa False)
+        s.asama = 'rom'; s.satir = b''; s.son = {'seri': time.time(), 'pin': 0, 'ekran': 0}
+        s.http_ok = None; s.http_son = 0; s.olay_say = {}
         s.ic = set(s.tur['ic'])
         s.ili = a.tur == 'cyd'
         if s.ili:
@@ -227,6 +231,64 @@ class Kart:
         return {'t': 'ekran', 'ad': 'ssd1306', 'id': getattr(e, 'id', ''), 'w': e.w, 'h': e.h,
                 'acik': e.acik, 'ters': e.ters, 'z': base64.b64encode(zlib.compress(bytes(e.ram))).decode()}
 
+    # ---- olaylar ve acilis asamalari (seri akistan) ----
+    RESET = {'0x1': 'guc', '0x3': 'yazilim', '0xc': 'yazilim_cpu', '0x5': 'derin_uyku', '0x7': 'bekci_tg0',
+             '0x8': 'bekci_tg1', '0x9': 'rtc_bekci', '0xf': 'brownout', '0x10': 'rtc_bekci_cpu'}
+
+    def olay(s, tur, ayrinti=''):
+        # ayni turden dakikada en cok 5 olay (Traceback yagmuru raporlari bogmasin)
+        d = int(time.time() // 60); k = s.olay_say.get(tur)
+        if k and k[0] == d and k[1] >= 5: return
+        s.olay_say[tur] = [d, (k[1] + 1) if k and k[0] == d else 1]
+        s.gonder({'t': 'olay', 'tur': tur, 'd': ayrinti[:300], 'asama': s.asama})
+
+    def asama_kur(s, a):
+        if a != s.asama:
+            s.asama = a; s.gonder({'t': 'asama', 'd': a})
+
+    def satir_coz(s, b):
+        s.satir += b
+        if b'\n' not in s.satir:
+            if len(s.satir) > 4096: s.satir = s.satir[-1024:]
+            if s.satir.endswith(b'>>> ') and s.asama != 'hazir': s.asama_kur('hazir')
+            return
+        *satirlar, s.satir = s.satir.split(b'\n')
+        for x in satirlar:
+            t = x.decode('utf-8', 'replace').strip()
+            if t.startswith('rst:'):
+                kod = t[4:].split()[0] if len(t) > 4 else '?'
+                s.asama_kur('rom')
+                if kod != '0x1': s.olay('reset', s.RESET.get(kod, kod) + ' | ' + t)
+            elif t.startswith('MicroPython v'): s.asama_kur('micropython')
+            elif t.startswith('=== CYD Studio ==='): s.asama_kur('cyd')
+            elif t.startswith('[ag]') and 'baglandi' in t: s.asama_kur('wifi')
+            elif t.startswith('=== hazir ==='): s.asama_kur('hazir')
+            elif 'Guru Meditation' in t or 'abort() was called' in t or 'panic' in t.lower() and 'core' in t.lower():
+                s.olay('panik', t)
+            elif t.startswith('[sunucu] !!!'): s.olay('sunucu_hatasi', t)
+            elif 'MemoryError' in t: s.olay('bellek', t)
+            elif t.startswith('Brownout'): s.olay('brownout', t)
+
+    def nabiz(s, cpu):
+        n = time.time()
+        s.gonder({'t': 'nabiz', 'cpu': cpu, 'asama': s.asama, 'akis': s.akis,
+                  'seri': round(n - s.son['seri'], 1), 'pin': round(n - s.son['pin'], 1) if s.son['pin'] else None,
+                  'ekran': round(n - s.son['ekran'], 1) if s.son['ekran'] else None, 'http': s.http_ok})
+
+    def http_yokla(s):
+        """CYD Studio'lu kartta 15 sn'de bir hafif istek: kart cevap veriyor mu (emule Wi-Fi yavas: 10 sn)."""
+        import http.client
+        while True:
+            time.sleep(15)
+            if not s.a.wifi or s.a.tur == 'c3' or s.asama != 'hazir': continue
+            try:
+                c = http.client.HTTPConnection('127.0.0.1', s.a.http_port, timeout=10)
+                c.request('GET', '/api/caps'); c.getresponse().read(); ok = True
+            except Exception:
+                ok = False
+            if s.http_ok is not False and not ok: s.olay('yanit_yok', 'kartin web sunucusu 10 sn icinde cevap vermedi')
+            s.http_ok = ok
+
     def rgb_paketleri(s):
         """Biten WS2812 aktarimlari (30 ms sessizlik): kanal -> GPIO (RMT_SIG_OUT0 = 87), GRB -> RGB."""
         out = []
@@ -242,13 +304,18 @@ class Kart:
 
     def bildir_dongu(s):
         son_pwm = {}; son_pin = {}; tur = 0; son_ekran = 0
+        cpu0 = (os.times()[0] + os.times()[1], time.time())
         while True:
             time.sleep(0.04); tur += 1
             if tur % 12 == 0: s.girisleri_tazele()
+            if tur % 50 == 0:                          # 2 sn: nabiz
+                c = os.times(); c = (c[0] + c[1], time.time())
+                s.nabiz(round(100 * (c[0] - cpu0[0]) / max(0.001, c[1] - cpu0[1]))); cpu0 = c
             if (s.seri_topla() or s.seri) and s.istemci is None:
                 del s.seri[:-65536]          # dinleyen yok: sakla (acilis satirlari kaybolmasin)
             elif s.seri:
                 b = bytes(s.seri); del s.seri[:len(b)]
+                s.son['seri'] = time.time(); s.satir_coz(b)
                 if b'=== hazir ===' in b or b'>>> ' in b: s.hazir = True
                 s.gonder({'t': 'seri', 'd': b.decode('utf-8', 'replace')})
             m = s.cm.cm_degisen()
@@ -258,21 +325,21 @@ class Kart:
                     if not (m >> x) & 1 or x in s.ic: continue
                     v = s.cm.cm_pin(x)
                     if son_pin.get(x) != v: d[str(x)] = v; son_pin[x] = v
-                if d: s.gonder({'t': 'pin', 'd': d})
+                if d: s.gonder({'t': 'pin', 'd': d}); s.son['pin'] = time.time()
             if tur % 3 == 0:
                 p = s.pwm()
                 if p != son_pwm:
                     s.gonder({'t': 'pwm', 'd': {str(k): v for k, v in p.items()}}); son_pwm = p
             for r in s.rgb_paketleri(): s.gonder(r)
             # ekran en cok ~16 kare/sn
-            if time.time() - son_ekran >= 0.06:
+            if s.akis and time.time() - son_ekran >= 0.06:
                 son_ekran = time.time()
                 if s.ili:
                     p = s.ili_paketi()
-                    if p: s.gonder(p)
+                    if p: s.gonder(p); s.son['ekran'] = son_ekran
                 for e in list(s.ekranlar):
                     p = s.ekran_paketi(e)
-                    if p: s.gonder(p)
+                    if p: s.gonder(p); s.son['ekran'] = son_ekran
 
     # ---- kontrol ----
     def komut(s, m):
@@ -307,6 +374,9 @@ class Kart:
             elif o and hasattr(o, 'ayarla'): o.ayarla(d)
         elif t == 'http':
             threading.Thread(target=s.http, args=(m,), daemon=True).start()
+        elif t == 'akis':
+            s.akis = bool(m.get('ekran', True))
+            if s.akis: s.komut({'t': 'tum_ekran'})
         elif t == 'tum_ekran':
             if s.ili:
                 p = s.ili_paketi(hepsi=True)
@@ -328,15 +398,21 @@ class Kart:
         nx, ny = 1.0 - nx, 1.0 - ny
         hx, hy = int(300 + 3500 * ny), int(300 + 3500 * nx)
         if bas:
-            if not getattr(s, 'basili', False): s.bas_zaman = time.time()
+            if not getattr(s, 'basili', False):
+                s.bas_zaman = time.time(); s.bas_okuma = s.cm.cm_dokun_okuma()
             s.basili = True; s.cm.cm_dokun(hx, hy, 1); s.pin_sur(36, 0)
             return
-        # Tarayici tiklamasi milisaniyelik; emulasyon yavas, kabuk kacirir: en az 0.6 sn basili.
-        kalan = 0.6 - (time.time() - getattr(s, 'bas_zaman', 0))
+        # Tarayici tiklamasi milisaniyelik. Kart dokunmatigi kendi temposunda yoklar (kabuk bosta 100 ms'de bir,
+        # yogunken daha seyrek): sabit bir sureyle birakmak tiklamayi kaybettiriyordu. Kart koordinati gercekten
+        # okuyana kadar basili tut (en az 0.2 sn, en cok 3 sn).
+        bas_okuma = getattr(s, 'bas_okuma', 0)
         def birak():
+            t0 = time.time()
+            while time.time() - t0 < 3 and (time.time() - s.bas_zaman < 0.2 or s.cm.cm_dokun_okuma() == bas_okuma):
+                time.sleep(0.02)
+            if not s.basili: return
             s.basili = False; s.cm.cm_dokun(hx, hy, 0); s.pin_sur(36, 1)
-        if kalan > 0: threading.Timer(kalan, birak).start()
-        else: birak()
+        threading.Thread(target=birak, daemon=True).start()
 
     STATIK = {'/': 'index.html', '/index.html': 'index.html', '/docs.md': 'docs.md', '/docs_en.md': 'docs_en.md'}
 
@@ -375,7 +451,7 @@ class Kart:
         sv = socket.socket(socket.AF_UNIX); sv.bind(yol); sv.listen(1)
         while True:
             c, _ = sv.accept(); s.istemci = c
-            s.gonder({'t': 'merhaba', 'tur': s.a.tur, 'hazir': s.hazir})
+            s.gonder({'t': 'merhaba', 'tur': s.a.tur, 'hazir': s.hazir, 'asama': s.asama})
             s.komut({'t': 'tum_ekran'})
             tampon = b''
             while True:
@@ -444,6 +520,7 @@ def main():
             sys.stderr.write('KURULUM HATASI %s\n' % e); os._exit(2)
         os._exit(0)
     threading.Thread(target=k.bildir_dongu, daemon=True).start()
+    threading.Thread(target=k.http_yokla, daemon=True).start()
     k.sunucu()
 
 

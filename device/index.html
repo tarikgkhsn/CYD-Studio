@@ -552,7 +552,7 @@ yenile:'Yenile',yeniDosya:'Yeni dosya',dosyaAdi:'Dosya adı',vazgec:'Vazgeç',ol
 projeDokumani:'Proje dokümanı',panoyaKopyala:'Panoya kopyala',hamMetin:'Ham metin',bicimli:'Biçimli göster',
 docNot:'Yeni bir Claude Code oturumu açarken bunu yapıştır — deploy komutlarını, flash yordamını, bellek sınırlarını ve tuzakları bilir. Bilgisayarda aynı dosya: <code>C:\\Users\\admin\\CYD-Studio\\CLAUDE.md</code>',
 yukleniyor:'yükleniyor…',birak:'Dosyaları bırak → karta yüklenir',
-onceSec:'önce bir dosya seç',kaydedildi:'kaydedildi: ',kirli:'Kaydedilmemiş değişiklikler var. Yine de açılsın mı?',
+onceSec:'önce bir dosya seç',kaydedildi:'kaydedildi: ',kaydediliyor:'kaydediliyor… ',kirli:'Kaydedilmemiş değişiklikler var. Yine de açılsın mı?',
 calisiyor:'çalışıyor: ',durduruluyor:'durduruluyor…',soloBas:'solo modda başlatılıyor — panel kapanacak, çıktı kayıtlı loga yazılacak',
 resetleniyor:'kart yeniden başlatılıyor…',acilistaCalisacak:'açılışta çalışacak: ',acilistanCikarildi:'açılıştan çıkarıldı: ',
 zorlaSor:'Cihaz zorla yeniden başlatılacak. Tüm projeler duracak. Devam?',projeDurduruluyor:' proje durduruluyor',
@@ -608,7 +608,7 @@ yenile:'Refresh',yeniDosya:'New file',dosyaAdi:'File name',vazgec:'Cancel',olust
 projeDokumani:'Project docs',panoyaKopyala:'Copy to clipboard',hamMetin:'Raw text',bicimli:'Formatted',
 docNot:'Paste this when starting a new Claude Code session — it covers deploy commands, the flash procedure, memory limits and the traps. Same file on the PC: <code>C:\\Users\\admin\\CYD-Studio\\CLAUDE.md</code>',
 yukleniyor:'loading…',birak:'Drop files → uploaded to the board',
-onceSec:'select a file first',kaydedildi:'saved: ',kirli:'Unsaved changes. Open anyway?',
+onceSec:'select a file first',kaydedildi:'saved: ',kaydediliyor:'saving… ',kirli:'Unsaved changes. Open anyway?',
 calisiyor:'running: ',durduruluyor:'stopping…',soloBas:'starting in solo mode — panel will close, output goes to the saved log',
 resetleniyor:'board is restarting…',acilistaCalisacak:'runs at boot: ',acilistanCikarildi:'removed from boot: ',
 zorlaSor:'The board will be force-restarted. All projects stop. Continue?',projeDurduruluyor:' project(s) stopping',
@@ -645,9 +645,16 @@ $('bDil').onclick=function(){dil=dil==='tr'?'en':'tr';try{localStorage.setItem('
 
 function toast(m,cls){var t=$('toast');t.innerHTML='<span class="'+(cls||'')+'">'+m+'</span>';
   t.className='on';clearTimeout(t._t);t._t=setTimeout(function(){t.className=''},2800)}
-function api(p,o){return fetch(p,o).then(function(r){
+function api(p,o){var ac,tm;if(o&&o.zaman&&window.AbortController){
+    ac=new AbortController();o.signal=ac.signal;tm=setTimeout(function(){ac.abort()},o.zaman)}
+  return fetch(p,o).then(function(r){
   var ct=r.headers.get('content-type')||'';
-  return ct.indexOf('json')>=0?r.json():r.text()})}
+  return ct.indexOf('json')>=0?r.json():r.text()}).then(function(v){clearTimeout(tm);return v},function(e){clearTimeout(tm);throw e})}
+/* Ayni anda tek istek: ucustayken gelen cagri ayni sozu alir, bitince bir kez daha kosar. */
+function tekUcus(f){var ucan=null,tekrar=false;function g(){
+  if(ucan){tekrar=true;return ucan}
+  ucan=Promise.resolve().then(f).catch(function(){}).then(function(){ucan=null;if(tekrar){tekrar=false;return g()}});
+  return ucan}return g}
 function fmt(n){if(n==null)return '-';if(n<1024)return n+' B';
   if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(2)+' MB'}
 function dur(s){if(s==null)return '-';var d=Math.floor(s/86400);s%=86400;
@@ -659,7 +666,7 @@ function bar(el,used,total){var p=total?Math.round(used/total*100):0;
 
 /* ------------------------------------------------ status + dashboard */
 function status(){
-  api('/api/status').then(function(s){
+  return api('/api/status',{zaman:10000}).then(function(s){
     st=s;jobs={};(s.jobs||[]).forEach(function(j){jobs[j.name]=j});
     var run=(s.jobs||[]).filter(function(j){return j.running});
     var p=$('pRun');
@@ -740,7 +747,7 @@ function setMod(n,m,zorla){
 
 /* ------------------------------------------------------------- log */
 function poll(){
-  api('/api/log?since='+seq).then(function(r){
+  return api('/api/log?since='+seq,{zaman:10000}).then(function(r){
     if(!r||!r.ok)return;
     if(r.seq<seq){seq=0;$('log').innerHTML='';srcs={};rebuildSrc()}
     var box=$('log'),stick=$('lauto').checked;
@@ -851,6 +858,7 @@ function open2(q){
 function save(force){
   if(!cur)return Promise.resolve();
   if(!force&&!dirty)return Promise.resolve();
+  if(force)toast(t('kaydediliyor')+cur,'w');   /* yavas kartta (sanal kart) basildigi hemen gorunsun */
   return fetch('/api/save?name='+encodeURIComponent(cur),{method:'POST',body:$('ed').value})
     .then(function(r){return r.json()}).then(function(r){
       if(r.ok){dirty=false;toast(t('kaydedildi')+cur,'g');list()}else toast(r.error,'e')})}
@@ -1437,19 +1445,24 @@ api('/api/caps').then(function(r){
   }
 }).catch(function(){});
 
-dilUygula();list();status();poll();
-/* Yoklama kartin RAM'ini ve islemcisini yer: sekme gorunmuyorsa hic sorma;
-   proje calismiyor ve son 10 sn'de yeni satir yoksa yavasla (log 3 sn,
-   durum 5 sn). Proje calisirken ya da satir akarken eskisi gibi hizli. */
-var sonSatir=0,sonPoll=0,sonStatus=0;
-setInterval(function(){
-  if(document.hidden)return;
-  var n=Date.now(),calisan=(st.jobs||[]).some(function(j){return j.running}),
-      canli=calisan||n-sonSatir<10000;
-  if(n-sonPoll>=(canli?900:3000)){sonPoll=n;poll()}
-  if(n-sonStatus>=(canli?2000:5000)){sonStatus=n;status()}
-},300);
-document.addEventListener('visibilitychange',function(){if(!document.hidden){sonPoll=sonStatus=0}});
+status=tekUcus(status);poll=tekUcus(poll);
+dilUygula();list();
+/* Yoklama ust uste binmez: istek gider, cevap beklenir. Cevap araliktan once gelirse kalani beklenir,
+   gec gelirse hemen yenisi; 10 sn'de cevap yoksa istek iptal edilir ve tekrar denenir. Sekme
+   gorunmuyorsa hic sorulmaz. Proje calismiyor ve son 10 sn'de yeni satir yoksa yavasla (log 3 sn,
+   durum 5 sn); proje calisirken ya da satir akarken hizli (0.9 / 2 sn). */
+var sonSatir=0;
+function canliMi(){return (st.jobs||[]).some(function(j){return j.running})||Date.now()-sonSatir<10000}
+function dongu(is,aralik){var bekle=null;
+  function tur(){bekle=null;
+    if(document.hidden){bekle=setTimeout(tur,1000);return}
+    var bas=Date.now();
+    is().then(function(){bekle=setTimeout(tur,Math.max(0,aralik()-(Date.now()-bas)))})}
+  tur();
+  return function(){if(bekle){clearTimeout(bekle);tur()}}}
+var logHemen=dongu(poll,function(){return canliMi()?900:3000}),
+    durumHemen=dongu(status,function(){return canliMi()?2000:5000});
+document.addEventListener('visibilitychange',function(){if(!document.hidden){logHemen();durumHemen()}});
 </script>
 </body>
 </html>

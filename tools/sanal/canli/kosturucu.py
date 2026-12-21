@@ -115,12 +115,14 @@ class CanliKart:
         shutil.copyfile(ALTIN(tur, yazilim), os.path.join(s.dizin, 'flash.bin'))
         s.oturum = None; s.hazir = False; s.sok = None; s.ad = None; s.bitti = False
         s.olusma = time.time(); s.cihazlar = {}
+        s.kasitli = False; s.asama = 'rom'; s.kuyruk = b''; s.akis = True   # kasitli: biz kapattik
         s.ac()
 
     def ac(s):
-        s.ad = 'cl-' + s.id + '-' + uuid.uuid4().hex[:4]; s.hazir = False
+        s.ad = 'cl-' + s.id + '-' + uuid.uuid4().hex[:4]; s.hazir = False; s.kasitli = False; s.asama = 'rom'
         arg = ['docker', 'run', '-d', '--rm', '--name', s.ad, '--user', '%d:%d' % (os.getuid(), os.getgid()),
                '--network', 'none', '--read-only', '--tmpfs', '/var/tmp:size=16m', '--cpus=1', '--memory=384m',
+               '--cpu-shares=1024', '--cap-drop=ALL', '--security-opt', 'no-new-privileges',
                '--pids-limit=64', '-v', '%s:/k:ro' % KOD, '-v', '%s:/f' % s.dizin, '-v', '%s/s:/s' % s.dizin,
                IMAJ, 'python3', '/k/kart.py', '--lib', '/opt/lcg/libqemu-xtensa.so', '--flash', '/f/flash.bin',
                '--soket', '/s/kart.sock', '--tur', TUR_KART[s.tur], '--wifi']
@@ -140,6 +142,7 @@ class CanliKart:
             log('kart soketi yok', s.id); s.kapat(); return
         s.sok = c
         for i, m in list(s.cihazlar.items()): s.komut(m)        # guc ac sonrasi devre geri
+        if not s.akis: s.komut({'t': 'akis', 'ekran': False})
         tampon = b''; isaret = b'=== hazir ===' if s.yazilim == 'cyd' else b'>>> '; seri = b''
         while True:
             try: x = c.recv(1 << 20)
@@ -148,15 +151,32 @@ class CanliKart:
             tampon += x
             while b'\n' in tampon:
                 satir, tampon = tampon.split(b'\n', 1)
-                if not s.hazir and b'"t":"seri"' in satir:
-                    seri = (seri + json.loads(satir).get('d', '').encode())[-200:]
-                    if isaret in seri:
-                        s.hazir = True; s.k.durum(s, 'hazir')
+                if b'"t":"seri"' in satir:
+                    d = json.loads(satir).get('d', '').encode()
+                    s.kuyruk = (s.kuyruk + d)[-4096:]
+                    if not s.hazir:
+                        seri = (seri + d)[-200:]
+                        if isaret in seri:
+                            s.hazir = True; s.asama = 'hazir'; s.k.durum(s, 'hazir')
+                elif b'"t":"asama"' in satir:
+                    s.asama = json.loads(satir).get('d', s.asama)
+                elif b'"t":"olay"' in satir:
+                    o = json.loads(satir)
+                    s.k.olay(s, o.get('tur'), o.get('d', ''))
                 if s.oturum:
                     s.k.ilet(s.oturum, satir)
         s.sok = None
+        if not s.kasitli and not s.bitti:
+            # biz kapatmadik: QEMU/kart.py oldu
+            durum = subprocess.run(['docker', 'inspect', '-f', '{{.State.ExitCode}} {{.State.OOMKilled}}', s.ad],
+                                   capture_output=True, text=True).stdout.strip()
+            s.hazir = False
+            s.k.olay(s, 'coktu', 'kapsayici kapandi (cikis, oom: %s)' % (durum or '?'))
+            s.k.durum(s, 'coktu', neden='Sanal kart beklenmedik şekilde kapandı. Gücü yeniden verebilirsin.')
+            if not s.oturum: s.kapat()
 
     def komut(s, m):
+        if m.get('t') == 'akis': s.akis = bool(m.get('ekran', True))
         if m.get('t') == 'cihaz': s.cihazlar[m.get('id')] = m
         elif m.get('t') == 'cihaz_sil': s.cihazlar.pop(m.get('id'), None)
         c = s.sok
@@ -165,6 +185,7 @@ class CanliKart:
             except OSError: pass
 
     def durdur(s):
+        s.kasitli = True
         subprocess.run(['docker', 'rm', '-f', s.ad], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         c = s.sok; s.sok = None; s.hazir = False
         if c:
@@ -199,13 +220,22 @@ class Kosturucu:
             except OSError: pass
 
     def durum(s, kart, d, **ek):
-        if kart.oturum: s.gonder(dict({'o': kart.oturum, 't': 'durum', 'd': d}, **ek))
+        if kart.oturum: s.gonder(dict({'o': kart.oturum, 't': 'durum', 'd': d, 'asama': kart.asama}, **ek))
+
+    def olay(s, kart, tur, ayrinti=''):
+        """Cokme/olay raporu: oturum olmasa da (hazir bekleyen kart) sunucuya gider."""
+        log('olay', tur, kart.tur, kart.yazilim, (ayrinti or '')[:120])
+        s.gonder({'t': 'olay', 'o': kart.oturum, 'tur': tur, 'd': (ayrinti or '')[:300], 'kart': kart.tur,
+                  'yazilim': kart.yazilim, 'asama': kart.asama, 'kuyruk': kart.kuyruk[-4096:].decode('utf-8', 'replace'),
+                  'yas': round(time.time() - kart.olusma)})
 
     def kapasite(s):
         h = {}
         for k in s.kartlar:
             if not k.oturum and k.hazir: h['%s/%s' % (k.tur, k.yazilim)] = h.get('%s/%s' % (k.tur, k.yazilim), 0) + 1
-        s.gonder({'t': 'kapasite', 'hazir': h, 'calisan': len(s.kartlar), 'en_cok': EN_COK,
+        ot = [{'o': k.oturum, 'kart': k.tur, 'yazilim': k.yazilim, 'asama': k.asama,
+               'durum': 'hazir' if k.hazir else ('kapali' if not k.sok else 'aciliyor')} for k in s.kartlar if k.oturum and not k.bitti]
+        s.gonder({'t': 'kapasite', 'hazir': h, 'calisan': len(s.kartlar), 'en_cok': EN_COK, 'oturumlar': ot,
                   'turler': sorted(t for t in HAVUZ if os.path.exists(ALTIN(*t.split('/'))))})
 
     def doldur(s):
@@ -236,7 +266,8 @@ class Kosturucu:
                 if k is None:
                     s.gonder({'o': o, 't': 'durum', 'd': 'bitti', 'neden': 'dolu'}); return
                 k.oturum = o; k.baslangic = time.time()
-            s.gonder({'o': o, 't': 'durum', 'd': 'hazir' if k.hazir else 'aciliyor'})
+            s.durum(k, 'hazir' if k.hazir else 'aciliyor')
+            if k.kuyruk: s.gonder({'o': o, 't': 'seri', 'd': k.kuyruk.decode('utf-8', 'replace')})
             k.komut({'t': 'tum_ekran'})
             log('oturum', o[:8], tur, yaz, 'hazir' if k.hazir else 'aciliyor')
             return
@@ -249,17 +280,22 @@ class Kosturucu:
         elif t == 'guc':
             if m.get('acik') and not k.sok:
                 k.ac(); s.durum(k, 'aciliyor')
+            elif m.get('acik') and k.sok:
+                s.durum(k, 'hazir' if k.hazir else 'aciliyor')
             elif not m.get('acik'):
                 k.durdur(); s.durum(k, 'kapali')
         elif t == 'yeniden_kur':
             k.durdur(); shutil.copyfile(ALTIN(k.tur, k.yazilim), os.path.join(k.dizin, 'flash.bin'))
-            k.ac(); s.durum(k, 'aciliyor', neden='yeniden kuruldu')
+            s.durum(k, 'kuruluyor'); k.ac(); s.durum(k, 'aciliyor', neden='yeniden kuruldu')
         else:
             k.komut({x: v for x, v in m.items() if x != 'o'})
 
     def bekci(s):
         while True:
             time.sleep(5)
+            if getattr(s, 'kopus', 0) and time.time() - s.kopus > 600:
+                for k in list(s.kartlar):
+                    if k.oturum: log('sunucu 10 dk yok, oturum kapatiliyor', k.oturum[:8]); k.kapat()
             for k in list(s.kartlar):
                 if k.oturum and time.time() - getattr(k, 'baslangic', time.time()) > SURE:
                     s.durum(k, 'bitti', neden='sure doldu'); k.kapat()
@@ -274,17 +310,17 @@ class Kosturucu:
         bekle = 2
         while True:
             try:
-                s.ws = WS(u, {'Authorization': 'Bearer ' + ANAHTAR}); bekle = 2
+                s.ws = WS(u, {'Authorization': 'Bearer ' + ANAHTAR}); bekle = 2; s.kopus = 0
                 log('sunucuya baglandi'); s.kapasite()
                 while True:
                     s.mesaj(json.loads(s.ws.al()))
             except Exception as e:
                 log('sunucu baglantisi:', e)
             s.ws = None
-            # baglanti kopunca oturumlar biter (tarayici da kopar)
-            for k in list(s.kartlar):
-                if k.oturum: k.kapat()
-            time.sleep(bekle); bekle = min(bekle * 2, 60)
+            # Baglanti kopunca oturumlar bitmez: sunucu (yayinda yeniden baslar) donunce kapasite raporuyla
+            # geri sahiplenir. 10 dk donmezse bekci kapatir.
+            if not getattr(s, 'kopus', 0): s.kopus = time.time()
+            time.sleep(bekle); bekle = min(bekle * 2, 30)
 
 
 if __name__ == '__main__':
