@@ -165,7 +165,8 @@ class Kart:
     def baslat(s):
         rom = os.path.dirname(os.path.abspath(s.a.lib)).encode()
         arg = [b'qemu', b'-M', s.cip['makine'], b'-nographic', b'-L', rom, b'-m', b'4M',
-               b'-drive', ('file=%s,if=mtd,format=raw' % s.a.flash).encode()] + s.cip['ek']
+               # writethrough: kapatilinca yazilmamis flash kalmasin (uyenin karti saklanir)
+               b'-drive', ('file=%s,if=mtd,format=raw,cache=writethrough' % s.a.flash).encode()] + s.cip['ek']
         # C3 + Wi-Fi: lcgamboa'nin makinesi MAC'i okumak icin eFuse'u kurulmadan sifirliyor (assert).
         # C3 yalniz duz MicroPython (panel yok): Wi-Fi'siz.
         if s.a.wifi and s.a.tur != 'c3':

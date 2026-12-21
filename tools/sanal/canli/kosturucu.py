@@ -13,7 +13,7 @@ Sunucudan:  {"t":"ac","o":ID,"kart":"cyd","yazilim":"cyd"}  {"t":"kapat","o":ID}
 Sunucuya:   {"o":ID, ...kart.py olayi}  {"o":ID,"t":"durum","d":"aciliyor|hazir|kapali|bitti","neden":..}
             {"t":"kapasite","hazir":{"cyd/cyd":2},"calisan":3,"en_cok":10}
 """
-import base64, json, os, shutil, socket, ssl, struct, subprocess, sys, threading, time, uuid
+import base64, gzip, json, os, shutil, socket, ssl, struct, subprocess, sys, threading, time, urllib.request, uuid
 from urllib.parse import urlparse
 
 KLASOR = os.environ.get('KLASOR', '/opt/cyd-runner')
@@ -106,13 +106,30 @@ def _maskele(v, m):
     return (a ^ k).to_bytes(n, 'little')
 
 
+def http(yontem, yol, govde=None, sn=60):
+    r = urllib.request.Request(URL + yol, data=govde, method=yontem,
+                               headers={'Authorization': 'Bearer ' + ANAHTAR, 'User-Agent': 'cyd-kosturucu/1',
+                                        'Content-Type': 'application/gzip'})
+    with urllib.request.urlopen(r, timeout=sn) as c:
+        return c.read()
+
+
+def flash_indir(jeton):
+    b = gzip.decompress(http('GET', '/api/sanal/kosturucu/flash/' + jeton))
+    if len(b) != 4 * 1024 * 1024: raise ValueError('flash boyutu %d' % len(b))
+    return b
+
+
 # ------------------------------------------------------------------ canli kart
 class CanliKart:
-    def __init__(s, k, tur, yazilim):
+    def __init__(s, k, tur, yazilim, flash=None):
         s.k = k; s.tur = tur; s.yazilim = yazilim; s.id = uuid.uuid4().hex[:12]
         s.dizin = os.path.join(KART_DIZIN, s.id); os.makedirs(os.path.join(s.dizin, 's'), exist_ok=True)
         os.chmod(os.path.join(s.dizin, 's'), 0o777)
-        shutil.copyfile(ALTIN(tur, yazilim), os.path.join(s.dizin, 'flash.bin'))
+        if flash:                                   # uyenin sakli karti
+            with open(os.path.join(s.dizin, 'flash.bin'), 'wb') as f: f.write(flash)
+        else:
+            shutil.copyfile(ALTIN(tur, yazilim), os.path.join(s.dizin, 'flash.bin'))
         s.oturum = None; s.hazir = False; s.sok = None; s.ad = None; s.bitti = False
         s.olusma = time.time(); s.cihazlar = {}
         s.kasitli = False; s.asama = 'rom'; s.kuyruk = b''; s.akis = True   # kasitli: biz kapattik
@@ -210,8 +227,16 @@ class CanliKart:
             try: c.close()
             except OSError: pass
 
-    def kapat(s):
+    def kapat(s, kaydet=None):
         s.bitti = True; s.durdur()
+        if kaydet:
+            # Uyenin karti: flash'i sikistirip sunucuya (depo) yukle; sonraki acilis buradan
+            try:
+                with open(os.path.join(s.dizin, 'flash.bin'), 'rb') as f: b = gzip.compress(f.read(), 6)
+                http('POST', '/api/sanal/kosturucu/flash/' + kaydet, b)
+                log('uye karti saklandi', s.tur, s.yazilim, len(b) // 1024, 'KB')
+            except Exception as e:
+                log('uye karti saklanamadi', e)
         shutil.rmtree(s.dizin, ignore_errors=True)
 
 
@@ -275,14 +300,20 @@ class Kosturucu:
             tur, yaz = m.get('kart', 'cyd'), m.get('yazilim', 'cyd')
             if '%s/%s' % (tur, yaz) not in HAVUZ or not os.path.exists(ALTIN(tur, yaz)):
                 s.gonder({'o': o, 't': 'durum', 'd': 'bitti', 'neden': 'bu kart turu yok'}); return
+            flash = None
+            if m.get('yukle'):
+                try: flash = flash_indir(m['yukle'])
+                except Exception as e: log('sakli kart indirilemedi, temiz kart', e)
             with s.kilit:
-                aday = [k for k in s.kartlar if not k.oturum and not k.bitti and k.tur == tur and k.yazilim == yaz]
-                aday.sort(key=lambda k: (not k.hazir, k.olusma))
-                k = aday[0] if aday else None
+                k = None
+                if flash is None:
+                    aday = [k for k in s.kartlar if not k.oturum and not k.bitti and k.tur == tur and k.yazilim == yaz]
+                    aday.sort(key=lambda k: (not k.hazir, k.olusma))
+                    k = aday[0] if aday else None
                 if k is None and len(s.kartlar) < EN_COK:
-                    k = CanliKart(s, tur, yaz); s.kartlar.append(k)
+                    k = CanliKart(s, tur, yaz, flash); s.kartlar.append(k)
                 if k is None:
-                    s.gonder({'o': o, 't': 'durum', 'd': 'bitti', 'neden': 'dolu'}); return
+                    s.gonder({'o': o, 't': 'durum', 'd': 'dolu'}); return
                 k.oturum = o; k.baslangic = time.time()
             s.durum(k, 'hazir' if k.hazir else 'aciliyor')
             if k.kuyruk: s.gonder({'o': o, 't': 'seri', 'd': k.kuyruk.decode('utf-8', 'replace')})
@@ -294,7 +325,7 @@ class Kosturucu:
             if o and t != 'kapat': s.gonder({'o': o, 't': 'durum', 'd': 'bitti', 'neden': 'oturum yok'})
             return
         if t == 'kapat':
-            k.kapat(); log('oturum bitti', o[:8])
+            threading.Thread(target=k.kapat, args=(m.get('kaydet'),), daemon=True).start(); log('oturum bitti', o[:8])
         elif t == 'guc':
             if m.get('acik') and not k.sok:
                 k.ac(); s.durum(k, 'aciliyor')
