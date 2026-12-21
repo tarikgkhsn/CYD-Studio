@@ -24,6 +24,16 @@ import json
 import gc
 import os
 import time
+try:
+    from runtime import cikis_kilidi as _cikis_kilidi
+except ImportError:                 # eski firmware: kilitsiz
+    class _Kilitsiz:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    _cikis_kilidi = _Kilitsiz()
 
 try:
     import _thread
@@ -60,9 +70,11 @@ class _SahteBaglanti:
         self._k = kimlik.encode() + b'~'
 
     def _satir(self, isaret, veri):
-        # tek write: ESP32'de kopru ayri thread, arada baska print girmesin
-        sys.stdout.buffer.write(isaret + self._k +
-                                (binascii.b2a_base64(veri) if veri else b'\n'))
+        # tek write, kilitli: UART yazarken GIL birakiliyor, projenin logu
+        # (jobs.push ayni kilidi tutar) cercevenin ortasina girmesin
+        with _cikis_kilidi:
+            sys.stdout.buffer.write(isaret + self._k +
+                                    (binascii.b2a_base64(veri) if veri else b'\n'))
 
     def write(self, b):
         m = memoryview(b)

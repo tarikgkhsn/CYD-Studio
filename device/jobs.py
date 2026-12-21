@@ -289,6 +289,7 @@ class Job:
         self._win = time.ticks_ms()
         self._count = 0
         self._dropped = 0
+        _rt._durdu_uyudu.discard(name)
 
     # -- the project's own print() lands here
     def log(self, *args, **kwargs):
@@ -415,6 +416,8 @@ class Job:
             exec(code, g)
             self.mgr.push(self.name,
                           '<<< durduruldu' if self.stop_flag else '<<< bitti')
+        except _rt.Durduruldu:
+            self.mgr.push(self.name, '<<< durduruldu')
         except Exception as e:
             self._hata(e)
         finally:
@@ -427,7 +430,7 @@ class Job:
         end = time.ticks_add(time.ticks_ms(), int(sn * 1000))
         while True:
             if self.stop_flag:
-                return False
+                return _rt._durdu(self.name)
             if _rt._mqtt:
                 _rt._mqtt_tik(self.name)
             kalan = time.ticks_diff(end, time.ticks_ms())
@@ -469,6 +472,8 @@ class Job:
                 await proje()
             self.mgr.push(self.name,
                           '<<< durduruldu' if self.stop_flag else '<<< bitti')
+        except _rt.Durduruldu:
+            self.mgr.push(self.name, '<<< durduruldu')
         except asyncio.CancelledError:
             self.mgr.push(self.name, '<<< durduruldu (durdurmayi yoksaydi, '
                                      'gorev iptal edildi)')
@@ -711,7 +716,8 @@ class Manager:
                 except Exception:
                     pass
         try:
-            print('[%s] %s' % (source, msg))
+            with _rt.cikis_kilidi:
+                print('[%s] %s' % (source, msg))
         except Exception:
             pass
 

@@ -46,6 +46,13 @@ def _tid():
     return _thread.get_ident() if HAS_THREADS else 0
 
 
+# Seri porta yazan iki yol: projelerin loglari (jobs.push) ve USB koprusunun
+# cevap cerceveleri (~CYDP~). UART yazarken GIL birakiliyor; kilitsiz bir
+# proje print'i cercevenin ortasina giriyor, cevap bozuluyordu (sanal kartta
+# 'invalid literal for int()', 22 Ara 2026).
+cikis_kilidi = kilit()
+
+
 # ---------------------------------------------------------------- ozellikler
 # Sistem her kartta AYNI sistem; farklar veri olarak burada duruyor.
 # Kartin `cyd.py` dosyasi OZELLIKLER sozlugu tanimlayip bunlari ezer.
@@ -157,6 +164,26 @@ def job_name():
     if t is not None and id(t) in _gorev_adi:
         return _gorev_adi[id(t)]
     return _job_names.get(_tid(), '')
+
+
+class Durduruldu(BaseException):
+    """Durdur'a basildi, uyku False dondu, proje bunu yok sayip yeniden uyumak
+    istedi: proje burada biter. `while True: time.sleep(1)` gibi duz dongulerde
+    uyku hemen donuyordu, dongu bekleme yapmadan donup kart 5 sn sonra
+    resetleniyordu (sanal kartta olculdu, 22 Ara 2026). BaseException: projenin
+    `except Exception` bloklari yutmasin."""
+
+
+_durdu_uyudu = set()     # Durdur'dan sonra bir kez False almis projeler
+
+
+def _durdu(ad):
+    """Durdurulmus proje uyumak istiyor: ilk sefer False (temizligini yapsin),
+    yine uyumak isterse Durduruldu."""
+    if ad in _durdu_uyudu:
+        raise Durduruldu()
+    _durdu_uyudu.add(ad)
+    return False
 
 
 def should_stop():
@@ -303,7 +330,7 @@ def sleep(seconds):
     proje = job_name() or 'sistem'
     while True:
         if should_stop():
-            return False
+            return _durdu(proje)
         pompala()
         if _mqtt:
             _mqtt_tik(proje)
@@ -311,7 +338,7 @@ def sleep(seconds):
         if kalan <= 0:
             break
         time.sleep_ms(min(50, max(1, kalan)))
-    return not should_stop()
+    return True if not should_stop() else _durdu(proje)
 
 
 # ---------------------------------------------------------- ekran sahipligi

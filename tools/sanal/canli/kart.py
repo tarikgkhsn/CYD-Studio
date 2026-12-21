@@ -79,7 +79,7 @@ class Kart:
         s.hazir = False; s.giris = {}; s.adc_d = {}
         s.rmt = {}                          # kanal -> [bitler, son zaman]
         s.akis = True                       # ekran gonderilsin mi (izleyen yoksa False)
-        s.asama = 'rom'; s.satir = b''; s.son = {'seri': time.time(), 'pin': 0, 'ekran': 0}
+        s.asama = 'rom'; s.satir = b''; s.son = {'seri': time.time(), 'pin': 0, 'ekran': 0, 'kopru': 0}
         s.http_ok = None; s.http_son = 0; s.olay_say = {}
         s.kt = b''; s.kopru = {}; s.kopru_n = 0; s.kopru_kilit = threading.Lock(); s.kopru_sira = threading.Lock()   # USB koprusu (seri) istekleri
         s.ic = set(s.tur['ic'])
@@ -299,11 +299,15 @@ class Kart:
                   'ekran': round(n - s.son['ekran'], 1) if s.son['ekran'] else None, 'http': s.http_ok})
 
     def http_yokla(s):
-        """CYD Studio'lu kartta 15 sn'de bir hafif istek: kart cevap veriyor mu (emule Wi-Fi yavas: 10 sn)."""
+        """CYD Studio'lu kartta dakikada bir hafif istek: kart cevap veriyor mu (emule Wi-Fi yavas: 10 sn).
+        Emule Wi-Fi'den gelen istek karti ~5 sn donduruyor (projenin 1 sn'lik print'leri 6 sn araliga dustu,
+        olculdu 22 Ara 2026): 15 sn'de bir yoklamak karti kendisi yavaslatiyordu. Kopru son bir dakikada
+        cevap verdiyse kart ayakta, yoklanmaz."""
         import http.client
         while True:
-            time.sleep(15)
+            time.sleep(60)
             if not s.a.wifi or s.a.tur == 'c3' or s.asama != 'hazir': continue
+            if time.time() - s.son['kopru'] < 60: s.http_ok = True; continue
             try:
                 sn = 25 if s.a.icount is not None else 10      # hassas kip ~2 kat yavas
                 c = http.client.HTTPConnection('127.0.0.1', s.a.http_port, timeout=sn)
@@ -330,7 +334,7 @@ class Kart:
                     k = s.kopru.get(kim.decode())
                     if k is not None:
                         if veri: k['g'] += base64.b64decode(veri)
-                        if tur == b'CYDR': k['bitti'].set()
+                        if tur == b'CYDR': k['bitti'].set(); s.son['kopru'] = time.time()
                 except Exception:
                     pass
                 continue
