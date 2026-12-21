@@ -63,7 +63,14 @@ GRACE_MS = 3000
 
 # Panel bu kadar sure nabiz vermezse calisan projeler durdurulur.
 # Kullanici karta fiziksel erisemeyebilir; panel her kosulda geri gelmeli.
+# Ayar 'panel_bekci_sn' (varsayilan 20): sanal kartta islemci ~7 kat yavas,
+# proje baslarken panel 20 sn'yi asip kart bosuna resetleniyordu (olculdu,
+# 21 Ara 2026); sanal kart paketi 90 verir.
 PANEL_ACLIK_MS = 20000
+try:
+    PANEL_ACLIK_MS = max(10, int(_ayar.get('panel_bekci_sn', 20))) * 1000
+except Exception:
+    pass
 
 # A project printing in a tight loop must not be able to starve the web
 # panel. Beyond this many lines per second the rest are counted, not

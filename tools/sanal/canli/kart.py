@@ -349,7 +349,9 @@ class Kart:
             # Cerceve bozulabilir (kart mesgulken stdin tamponu tasar, bayt duser): cevap gelmez ya da kart
             # "usb kopru hatasi" (base64/JSON bozuk) der. Yarim satiri kapatip, tekrari guvenli istekte 2 kez daha dene.
             yol = (m.get('yol') or '/').split('?')[0]
-            guvenli = not yol.startswith('/api/eval')       # kullanicinin kodu iki kez kosmasin
+            # Yalniz hizli ve tekrari zararsiz istekler: run/eval emulatorde 20 sn surebiliyor (kaynak donusumu),
+            # kisa sure onlari "kayip" sayip ikinci kez gonderiyordu.
+            guvenli = m.get('m', 'GET') == 'GET' or yol in ('/api/save', '/api/stop')
             for deneme in range(3):
                 try:
                     kod, h, g = s._http_kopru(m)
@@ -378,8 +380,10 @@ class Kart:
             s.seri_gonder(cerceve)
             # Cevap ya gelir ya cerceve kaybolmustur: 60 sn beklemek kuyrugu kilitliyordu. Kart islemesi icin pay
             # (kayit flash'a yazar) + cevabin seri hizinda gelmesi.
-            uzun = yol.startswith('/api/eval')               # kullanicinin kodu: kendi suresi
-            if not k['bitti'].wait(float(m.get('sn', 60)) if uzun else min(float(m.get('sn', 60)), 8.0)):
+            sn = float(m.get('sn', 60))
+            if istek['m'] == 'GET': sn = min(sn, 8.0)
+            elif yol in ('/api/save', '/api/stop'): sn = min(sn, 15.0)
+            if not k['bitti'].wait(sn):
                 raise TimeoutError('kopru cevap vermedi')
             ham = k['g']; bas, _, g = ham.partition(b'\r\n\r\n')
             satirlar = bas.split(b'\r\n'); kod = int(satirlar[0].split()[1])

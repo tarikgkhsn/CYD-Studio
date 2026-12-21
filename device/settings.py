@@ -45,6 +45,7 @@ DEFAULTS = {
     'txpower': None,
     'cpu_freq': 240,        # MHz. 80 belirgin akim tasarrufu saglar.
     'internetsiz': False,   # agda internet yok (NTP/DNS sinamasi baglantiyi koparmasin)
+    'panel_bekci_sn': 20,   # panel bu kadar sn cevapsizsa projeler durur (sanal kart: 90)
     'wifi_pm': False,       # modem power save - ortalama akimi dusurur
     # Zayif beslemede son care: brownout korumasini kapatir. RISK: gerilim
     # gercekten cokerse temiz reset yerine flash bozulabilir.

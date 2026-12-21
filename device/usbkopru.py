@@ -23,6 +23,7 @@ import binascii
 import json
 import gc
 import os
+import time
 
 try:
     import _thread
@@ -148,6 +149,12 @@ def _isle(srv, satir):
         conn.write(('HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\n'
                     'Connection: close\r\n\r\nusb kopru hatasi: %s' % e).encode())
     conn.bitir()
+    # Panel USB'den cevap verdi: nabiz sayilir. Yoksa Wi-Fi dongusu bir proje yuzunden yavasladiginda (sanal
+    # kartta olculdu, 21 Ara 2026) panel bekcisi, panel kablodan calisirken projeleri durdurup karti resetliyordu.
+    try:
+        srv.kalp = time.ticks_ms()
+    except Exception:
+        pass
     try:
         os.remove(GOVDE_DOSYA)
     except OSError:
