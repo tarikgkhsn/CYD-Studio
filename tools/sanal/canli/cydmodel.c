@@ -125,8 +125,14 @@ static int dht_sev[DHT_EN];
 static int dht_t_dusuk = 50, dht_t0 = 26, dht_t1 = 70;   /* bit: dusuk, '0' yuksek, '1' yuksek (us) */
 void cm_dht_zaman(int d, int s0, int s1) { dht_t_dusuk = d; dht_t0 = s0; dht_t1 = s1; }
 
-static long long simdi_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
-static void bekle_us(long long *t, int us) { *t += us * 1000LL; while (simdi_ns() < *t) ; }
+/* Kartin kendi saati (QEMU_CLOCK_VIRTUAL): kart zamani esp_timer ile buradan okur. Konak saati, kart bir an
+   durakladiginda (komut cevirisi, kesme) ondan kopuyordu. Yoksa konak saati. */
+static long long (*qsaat)(int);
+void cm_saat(void *f) { qsaat = (long long (*)(int))f; }
+static long long simdi_ns(void) {
+    if (qsaat) return qsaat(1);
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec;
+}
 
 /* Cevap baslangicindan us mikrosaniye sonra hattin seviyesi; -1: cevap bitti */
 static int dht_seviye(int i, long long us) {
@@ -184,34 +190,19 @@ static void dht_sync(void) {                  /* kart GPIO_IN'i okumak uzere: se
     }
 }
 
-/* ---- HC-SR04 (ultrasonik): TRIG'in dusen kenarindan ~200 us sonra ECHO, mesafe * 58 us yuksek ---- */
-static volatile int hc_trig = -1, hc_echo = -1, hc_us = 1740;
-static volatile int hc_istek;
-static pthread_t hc_thr; static int hc_thr_var;
-static pthread_mutex_t hc_mx = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t hc_cv = PTHREAD_COND_INITIALIZER;
-static void *hc_dongu(void *a) {
-    (void)a;
-    for (;;) {
-        pthread_mutex_lock(&hc_mx);
-        while (!hc_istek) pthread_cond_wait(&hc_cv, &hc_mx);
-        hc_istek = 0;
-        pthread_mutex_unlock(&hc_mx);
-        void (*sp)(int, int) = set_pin_hizli ? set_pin_hizli : set_pin;
-        int e = hc_echo + 1; long long t = simdi_ns();
-        if (e <= 0) continue;
-        bekle_us(&t, 200); sp(e, 1); bekle_us(&t, hc_us); sp(e, 0);
-    }
-    return 0;
-}
-void cm_hcsr04(int trig, int echo, int cm) {
-    /* +110 us: emule kart darbenin basini ~110 us gec goruyor (olculdu: 30 cm -> 27-29.8 cm) */
-    hc_trig = trig; hc_echo = echo; hc_us = cm * 58 + 110;
-    if (!hc_thr_var) { hc_thr_var = 1; pthread_create(&hc_thr, 0, hc_dongu, 0); }
-}
-void cm_hcsr04_sil(void) { hc_trig = hc_echo = -1; }
-static void hc_pin(int g, int v) {
-    if (g == hc_trig && !v) { pthread_mutex_lock(&hc_mx); hc_istek = 1; pthread_cond_signal(&hc_cv); pthread_mutex_unlock(&hc_mx); }
+/* ---- HC-SR04 (ultrasonik): TRIG'in dusen kenarindan 200 us sonra ECHO, mesafe * 58 us yuksek ----
+ * DHT gibi: seviye kart GPIO_IN'i okurken (sync) kartin saatine gore hesaplanir. */
+static volatile int hc_trig = -1, hc_echo = -1, hc_us = 1740, hc_sev;
+static long long hc_bas;
+void cm_hcsr04(int trig, int echo, int cm) { hc_trig = trig; hc_echo = echo; hc_us = cm * 58; }
+void cm_hcsr04_sil(void) { hc_trig = hc_echo = -1; hc_bas = 0; }
+static void hc_pin(int g, int v) { if (g == hc_trig && !v) hc_bas = simdi_ns(); }
+static void hc_sync(void) {
+    if (!hc_bas || hc_echo < 0) return;
+    long long us = (simdi_ns() - hc_bas) / 1000;
+    int sv = us >= 200 && us < 200 + hc_us;
+    if (us >= 200 + hc_us + 1000) hc_bas = 0;
+    if (sv != hc_sev) { hc_sev = sv; set_pin(hc_echo + 1, sv); }
 }
 
 /* ---- QEMU geri cagrilari ---- */
@@ -228,7 +219,7 @@ static void c_write_pin(int slot, int v) {
 }
 
 static void c_dir_pin(int slot, int v) {
-    if (slot == -1) { if (dht_n) dht_sync(); return; }    /* lcgamboa: GPIO_IN okunmadan hemen once */
+    if (slot == -1) { if (dht_n) dht_sync(); hc_sync(); return; }    /* lcgamboa: GPIO_IN okunmadan hemen once */
     int g = slot - 1;
     if (g < 0 || g >= NPIN) return;
     yon[g] = (uint8_t)v;

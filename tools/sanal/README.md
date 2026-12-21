@@ -50,3 +50,19 @@ Dikkat: reset GPIO giris seviyelerini sifirlar; kart.py BOOT/PENIRQ gibi girisle
 cizimde ~150 bin cagri demekti, ekran saniyelerce gecikiyordu. Derleme (kapsayiciyla ayni glibc, ubuntu 24.04):
 `gcc -O2 -shared -fPIC -o cydmodel.so cydmodel.c`; `.so` `canli/` klasorune (`/opt/cyd-runner/canli/`) konur.
 Panelin statik dosyalari (`index.html`, belgeler) `paket_<kart>.json`'dan verilir: emule Wi-Fi ~3 KB/sn.
+
+## ESP32-C3'te CYD Studio (21 Ara 2026)
+
+- Firmware `firmware/micropython-esp32c3-cydstudio.bin`: OLED firmware'iyle ayni dondurulmus cekirdek,
+  ESP32_GENERIC_C3 tabani, C modulleri `cmod/c3.cmake` (`_bellek`, `_halka` C surumu, RTC alani 2 KB).
+  nvk-build'de `derle_oled.sh`'in C3 karsiligi (`C3_STUDIO` kart klasoru) ile derlendi.
+- Altin goruntu `altin/c3_cyd.bin`, paket `canli/paket_c3.json` (devkit paketi + `cpu_freq 160`,
+  `wifi: false`): emule C3'te Wi-Fi modeli yok (eFuse assert), Wi-Fi acilirsa acilis takiliyor.
+  Panel USB koprusunden calisir (`--yolak oto` C3'te hep kopru).
+
+## DHT22: hassas zaman kipi
+
+- Seviye kartin kendi saatinden (QEMU_CLOCK_VIRTUAL, `cm_saat`) hesaplanir (HC-SR04 de).
+- Normal kipte 10 okumanin ~4'u basarili (emulator ceviri takilmalari 100 us penceresini kaciriyor).
+  Komut sayaciyla (`--icount 3`) 8/10; kart ~2,5x yavas. Sitede DHT22 eklenince kart bu kipte
+  yeniden acilir (`{"t":"hassas","acik":true}`), dosyalar korunur.

@@ -33,3 +33,45 @@ RUN arduino-cli lib install "Adafruit NeoPixel" "Adafruit SSD1306" "Adafruit GFX
 # derleme: /k/sketch/sketch.ino -> /cikti/sketch.ino.merged.bin
 WORKDIR /k
 ```
+
+## ESP-IDF C (`idf/`, imaj `cyd-derle-idf:3`)
+
+Sablon proje (`idf/sablon`) ESP32 ve ESP32-C3 icin imaj kurulurken derlenir; kullanicinin `main.c`'si
+yalniz artimli derlenir (~13 sn). `derle.sh <esp32|esp32c3>`: `/k/main.c` -> `/cikti/sanal.merged.bin`.
+
+    docker build -t cyd-derle-idf:1 .                               # idf/ klasorunde
+    docker run --name idf-ince cyd-derle-idf:1 bash -c "echo v5.5.1 > /opt/esp/idf/version.txt && \
+      rm -rf /opt/esp/idf/.git /opt/esp/idf/docs /opt/esp/idf/examples /opt/esp/dist /root/.cache /var/lib/apt/lists/*"
+    docker export idf-ince | docker import --change "ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+      --change "ENV IDF_PATH=/opt/esp/idf" --change "ENV IDF_TOOLS_PATH=/opt/esp" --change "ENV IDF_PYTHON_CHECK_CONSTRAINTS=no" \
+      --change "ENV IDF_CCACHE_ENABLE=0" - cyd-derle-idf:2
+    # .git gidince IDF surum etiketi degisir ve sablonun tamami yeniden derlenir (2 dk): sablonu inceltilmis imajda bir kez daha derle
+    docker run --name idf-sab --tmpfs /w:size=3g,exec cyd-derle-idf:2 bash -c '. /opt/esp/idf/export.sh; for c in esp32 esp32c3; do \
+      cp -a /opt/sablon/$c /w/$c && cd /w/$c && idf.py build && rm -rf /opt/sablon/$c && cp -a /w/$c /opt/sablon/$c && chmod -R a+rwX /opt/sablon/$c; done'
+    docker commit idf-sab cyd-derle-idf:3
+
+- gdb/openocd/ulp araclari silinmez: `export.sh` eksik araci hata sayar.
+- Sablon `/w/<cip>` yolunda derlenir (CMake mutlak yolu kaydeder); kosarken `/w` tmpfs.
+
+## Rust (`rust/`, imaj `cyd-derle-rust:2`)
+
+esp-generate 2.0 sablonu (esp-hal 1.2, no_std) + esp-println (UART). `ornek.rs` imaj kurulurken derlenir
+(bagimliliklar hazir); kullanicinin `main.rs`'i `--offline` ~2 sn'de derlenir.
+
+    docker build -t cyd-derle-rust:1 .                              # rust/ klasorunde, FROM cyd-rust-esp:1
+    docker run --name rs-ince cyd-derle-rust:1 bash -c "rm -rf /opt/sablon/esp32 /usr/local/rustup/toolchains/esp \
+      /root/.rustup /usr/local/rustup/toolchains/*/share /var/lib/apt/lists/*"
+    docker export rs-ince | docker import --change "ENV PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+      --change "ENV RUSTUP_HOME=/usr/local/rustup" --change "ENV CARGO_HOME=/usr/local/cargo" - cyd-derle-rust:2
+
+- Simdilik yalniz ESP32-C3. ESP32 (Xtensa): imaj derleniyor ve onyukleyici uygulamayi yukluyor, ama
+  `Reset` `__init_data`'dan sonra `memw` ile bitiyor ve ardindaki dolgu bayti istisna veriyor
+  (PC 0x40000288'de dongu; LTO kapali da ayni). Cozulene kadar inceltilmis imajda Xtensa arac zinciri yok.
+- `ESP_HAL_CONFIG_MIN_CHIP_REVISION = "0"`: emulator v0.0 bildirir, esp-hal'in ESP32 varsayilani v3.0.
+- `cargo registry/cache` silinmez: build-std (core) `--offline` icin .crate dosyalarini ister.
+
+## Kosturucu ile
+
+`kosturucu.py` `DILLER`: kapsayici `--user`, `--network none`, `--cap-drop=ALL`, `no-new-privileges`,
+`--pids-limit=512`, `/tmp` ve `/w` boyutlu tmpfs, `--rm`; Arduino ve IDF ayrica `--read-only`
+(cargo `CARGO_HOME`'a kilit yazar).

@@ -114,6 +114,7 @@ class Kart:
         s._py = (I2C(i2c), RMT(rmt))
         setpin = ctypes.cast(s.lib.qemu_picsimlab_set_pin, ctypes.c_void_p)
         g = s.cm.cm_baslat(setpin, ctypes.cast(s._py[0], ctypes.c_void_p), ctypes.cast(s._py[1], ctypes.c_void_p))
+        s.cm.cm_saat(ctypes.cast(s.lib.qemu_clock_get_ns, ctypes.c_void_p))     # kartin sanal saati
         if hasattr(s.lib, 'qemu_picsimlab_set_pin_hizli'):
             s.cm.cm_hizli(ctypes.cast(s.lib.qemu_picsimlab_set_pin_hizli, ctypes.c_void_p))
         if s.cip['pin'] != NPIN:
@@ -168,6 +169,10 @@ class Kart:
         arg = [b'qemu', b'-M', s.cip['makine'], b'-nographic', b'-L', rom, b'-m', b'4M',
                # writethrough: kapatilinca yazilmamis flash kalmasin (uyenin karti saklanir)
                b'-drive', ('file=%s,if=mtd,format=raw,cache=writethrough' % s.a.flash).encode()] + s.cip['ek']
+        if s.a.icount is not None and b'-icount' not in arg:
+            # komut sayaci: kartin zamani yalniz komut isledikce ilerler; emulatorun takilmalarini kart gormez
+            # (DHT22 gibi mikrosaniyelik tek tel protokolleri icin)
+            arg += [b'-icount', ('shift=%d,sleep=on' % s.a.icount).encode()]
         # C3 + Wi-Fi: lcgamboa'nin makinesi MAC'i okumak icin eFuse'u kurulmadan sifirliyor (assert).
         # C3 yalniz duz MicroPython (panel yok): Wi-Fi'siz.
         if s.a.wifi and s.a.tur != 'c3':
@@ -524,7 +529,7 @@ class Kart:
         yolak = m.get('yolak', s.a.yolak)
         if yolak == 'oto':
             buyuk = len(m.get('g') or '') * 3 // 4 > 1536
-            yolak = 'wifi' if buyuk and s.a.wifi else 'kopru'
+            yolak = 'wifi' if buyuk and s.a.wifi and s.a.tur != 'c3' else 'kopru'   # C3: Wi-Fi modeli yok
         if yolak == 'kopru':
             try:
                 kod, h, g = s.http_kopru(m)
@@ -612,6 +617,7 @@ def main():
     ap.add_argument('--kur'); ap.add_argument('--bos', action='store_true', help='paketsiz, duz MicroPython')
     ap.add_argument('--ayar', default='{}')
     ap.add_argument('--paket', help='panelin statik dosyalari icin kurulum paketi (json)')
+    ap.add_argument('--icount', type=int, help='komut sayaci (shift): zamanlamaya duyarli moduller icin')
     ap.add_argument('--yolak', default='oto', choices=('oto', 'wifi', 'kopru'), help='panel istekleri: emule Wi-Fi ya da USB koprusu')
     a = ap.parse_args()
     k = Kart(a); k.baslat()

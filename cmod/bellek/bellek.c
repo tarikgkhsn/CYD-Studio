@@ -30,7 +30,11 @@ static mp_obj_t bellek_bt_birak(void) {
         return mp_obj_new_int(-1);           // BLE calisiyor
     }
     size_t once = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+#if CONFIG_IDF_TARGET_ESP32
     if (esp_bt_controller_mem_release(ESP_BT_MODE_BTDM) != ESP_OK) {
+#else
+    if (esp_bt_controller_mem_release(ESP_BT_MODE_BLE) != ESP_OK) {     // C3: yalniz BLE
+#endif
         return mp_obj_new_int(-2);
     }
     bt_birakildi = true;

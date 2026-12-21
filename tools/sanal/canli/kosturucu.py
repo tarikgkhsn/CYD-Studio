@@ -22,7 +22,7 @@ ANAHTAR = os.environ.get('CYD_SANAL_KOSTURUCU_ANAHTAR', '')
 IMAJ = os.environ.get('CANLI_IMAJ', 'cyd-lcg:1')
 DERLE_IMAJ = os.environ.get('DERLE_IMAJ', 'cyd-derle-arduino:2')
 HAVUZ = {}
-for p in os.environ.get('CANLI_HAVUZ', 'cyd/cyd:2,cyd/bos:1,oled/cyd:1,devkit/bos:1,c3/bos:1').split(','):
+for p in os.environ.get('CANLI_HAVUZ', 'cyd/cyd:2,cyd/bos:1,oled/cyd:1,devkit/cyd:1,devkit/bos:1,c3/cyd:1,c3/bos:1').split(','):
     if ':' in p:
         k, n = p.split(':'); HAVUZ[k.strip()] = int(n)
 EN_COK = int(os.environ.get('CANLI_EN_COK', '10'))
@@ -134,6 +134,7 @@ class CanliKart:
         s.oturum = None; s.hazir = False; s.sok = None; s.ad = None; s.bitti = False
         s.olusma = time.time(); s.cihazlar = {}
         s.kasitli = False; s.asama = 'rom'; s.kuyruk = b''; s.akis = True   # kasitli: biz kapattik
+        s.icount = None                                  # hassas zaman kipi (DHT22): komut sayaci shift
         s.ac()
 
     def ac(s):
@@ -144,6 +145,7 @@ class CanliKart:
                '--pids-limit=64', '-v', '%s:/k:ro' % KOD, '-v', '%s:/f' % s.dizin, '-v', '%s/s:/s' % s.dizin,
                IMAJ, 'python3', '/k/kart.py', '--lib', '/opt/lcg/libqemu-xtensa.so', '--flash', '/f/flash.bin',
                '--soket', '/s/kart.sock', '--tur', TUR_KART[s.tur], '--wifi']
+        if s.icount is not None: arg += ['--icount', str(s.icount)]
         if s.yazilim == 'cyd' and os.path.exists(os.path.join(KOD, 'paket_%s.json' % s.tur)):
             arg += ['--paket', '/k/paket_%s.json' % s.tur]
         subprocess.run(arg, check=True, stdout=subprocess.DEVNULL)
@@ -336,6 +338,12 @@ class Kosturucu:
                 s.durum(k, 'hazir' if k.hazir else 'aciliyor')
             elif not m.get('acik'):
                 k.durdur(); s.durum(k, 'kapali')
+        elif t == 'hassas':
+            # DHT22 gibi mikrosaniyelik protokoller: kart komut sayaciyla (daha yavas) ayni flash'tan yeniden acilir
+            istek = 3 if m.get('acik') else None
+            if istek != k.icount:
+                k.icount = istek; k.durdur(); k.ac()
+                s.durum(k, 'aciliyor', neden='hassas zaman kipi' if istek else 'normal kip')
         elif t == 'derle':
             threading.Thread(target=s.derle, args=(k, m.get('dil'), m.get('kod') or ''), daemon=True).start()
         elif t == 'imaj':
@@ -378,34 +386,50 @@ class Kosturucu:
     FQBN = {'cyd': 'esp32:esp32:esp32:FlashMode=dio', 'oled': 'esp32:esp32:esp32:FlashMode=dio',
             'devkit': 'esp32:esp32:esp32:FlashMode=dio', 'c3': 'esp32:esp32:esp32c3:CDCOnBoot=default,FlashMode=dio'}
 
+    # dil -> (imaj, kaynak dosya, komut(hedef), salt okunur, bellek, sure sn)
+    DILLER = {
+        'arduino': (lambda: DERLE_IMAJ, 'sketch/sketch.ino', None, True, '2g', 240),
+        'idf': (lambda: os.environ.get('DERLE_IDF', 'cyd-derle-idf:3'), 'main.c', 'derle.sh', True, '2g', 240),
+        # cargo CARGO_HOME'a kilit yaziyor: kok yazilabilir (kapsayici tek seferlik, ag yok)
+        'rust': (lambda: os.environ.get('DERLE_RUST', 'cyd-derle-rust:2'), 'main.rs', 'derle.sh', False, '3g', 300),
+    }
+    HEDEF = {'cyd': 'esp32', 'oled': 'esp32', 'devkit': 'esp32', 'c3': 'esp32c3'}
+
     def derle(s, k, dil, kod):
         o = k.oturum
         def bildir(**d): s.gonder(dict({'o': o, 't': 'derle'}, **d))
-        if dil != 'arduino':
-            return bildir(d='bitti', ok=False, satir='Bu dil henüz yok: %s' % dil)
-        with s.derle_sira:                       # ayni anda tek derleme (2 cekirdek, 2 GB)
+        if dil not in s.DILLER:
+            return bildir(d='bitti', ok=False, satir='Bu dil yok: %s' % dil)
+        imaj, dosya, komut, salt, bellek, sure = s.DILLER[dil]
+        with s.derle_sira:                       # ayni anda tek derleme (2 cekirdek)
             dz = os.path.join(KLASOR, 'derle', uuid.uuid4().hex[:12])
             try:
-                os.makedirs(os.path.join(dz, 'sketch', 'sketch')); os.makedirs(os.path.join(dz, 'cikti'))
-                os.chmod(dz, 0o777); [os.chmod(os.path.join(dz, x), 0o777) for x in ('sketch', 'cikti')]
-                with open(os.path.join(dz, 'sketch', 'sketch', 'sketch.ino'), 'w') as f: f.write(kod)
-                bildir(d='basladi')
+                yol = os.path.join(dz, 'k', dosya)
+                os.makedirs(os.path.dirname(yol)); os.makedirs(os.path.join(dz, 'cikti'))
+                for kok, dizinler, _ in os.walk(dz): os.chmod(kok, 0o777)
+                with open(yol, 'w') as f: f.write(kod)
+                bildir(d='basladi', dil=dil)
                 t0 = time.time()
                 arg = ['docker', 'run', '--rm', '--name', 'dr-' + uuid.uuid4().hex[:10], '--user', '%d:%d' % (os.getuid(), os.getgid()),
-                       '--network', 'none', '--read-only', '--tmpfs', '/tmp:size=1g,exec', '--memory=2g', '--cpus=2', '--pids-limit=512',
+                       '--network', 'none', '--tmpfs', '/tmp:size=3g,exec', '--memory=' + bellek, '--cpus=2', '--pids-limit=512',
                        '--cpu-shares=512', '--cap-drop=ALL', '--security-opt', 'no-new-privileges', '-e', 'HOME=/tmp',
                        '-e', 'ARDUINO_DIRECTORIES_DOWNLOADS=/tmp/staging',
-                       '-v', '%s/sketch:/k' % dz, '-v', '%s/cikti:/cikti' % dz, DERLE_IMAJ,   # cizim klasoru gecici; arduino-cli bazen icine build/ acar
-                       'timeout', '240', 'arduino-cli', 'compile', '--fqbn', s.FQBN.get(k.tur, s.FQBN['devkit']),
-                       '--build-path', '/tmp/yapi', '--output-dir', '/cikti', '/k/sketch']
+                       '-v', '%s/k:/k' % dz, '-v', '%s/cikti:/cikti' % dz]
+                if salt: arg.append('--read-only')
+                if dil != 'arduino': arg += ['--tmpfs', '/w:size=3g,exec']      # sablon derlendigi yola kopyalanir
+                arg.append(imaj())
+                if dil == 'arduino':
+                    arg += ['timeout', str(sure), 'arduino-cli', 'compile', '--fqbn', s.FQBN.get(k.tur, s.FQBN['devkit']),
+                            '--build-path', '/tmp/yapi', '--output-dir', '/cikti', '/k/sketch']
+                    cikti = 'sketch.ino.merged.bin'
+                else:
+                    arg += ['timeout', str(sure), komut, s.HEDEF.get(k.tur, 'esp32')]
+                    cikti = 'sanal.merged.bin'
                 p = subprocess.Popen(arg, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                son = []
                 for satir in p.stdout:
-                    satir = satir.rstrip()
-                    son = (son + [satir])[-40:]
-                    bildir(d='log', satir=satir[:400])
+                    bildir(d='log', satir=satir.rstrip()[:400])
                 p.wait()
-                bin_ = os.path.join(dz, 'cikti', 'sketch.ino.merged.bin')
+                bin_ = os.path.join(dz, 'cikti', cikti)
                 if p.returncode != 0 or not os.path.exists(bin_):
                     return bildir(d='bitti', ok=False, satir='Derleme başarısız (%s)' % ('süre doldu' if p.returncode == 124 else 'kod %s' % p.returncode))
                 with open(bin_, 'rb') as f: b = f.read()
