@@ -81,6 +81,7 @@ class Kart:
         s.akis = True                       # ekran gonderilsin mi (izleyen yoksa False)
         s.asama = 'rom'; s.satir = b''; s.son = {'seri': time.time(), 'pin': 0, 'ekran': 0}
         s.http_ok = None; s.http_son = 0; s.olay_say = {}
+        s.kt = b''; s.kopru = {}; s.kopru_n = 0; s.kopru_kilit = threading.Lock(); s.kopru_sira = threading.Lock()   # USB koprusu (seri) istekleri
         s.ic = set(s.tur['ic'])
         s.ili = a.tur == 'cyd'
         if s.ili:
@@ -303,6 +304,63 @@ class Kart:
             if s.http_ok is not False and not ok: s.olay('yanit_yok', 'kartin web sunucusu 10 sn icinde cevap vermedi')
             s.http_ok = ok
 
+    # ---- USB koprusu: panel istekleri seri porttan (emule Wi-Fi ~3 KB/sn; kartin seri cikisi sinirsiz) ----
+    def kopru_ayikla(s, b):
+        """~CYDP~/~CYDR~ satirlarini bekleyen isteklere ver, gerisini (konsol) dondur."""
+        s.kt += b; cikis = b''
+        while True:
+            i = s.kt.find(b'\n')
+            if i < 0: break
+            satir, s.kt = s.kt[:i + 1], s.kt[i + 1:]
+            t = satir.strip()
+            if t.startswith(b'~CYDA~'):
+                continue                         # govde parcasi onayi (buyuk govde Wi-Fi'den gider)
+            if t.startswith(b'~CYDP~') or t.startswith(b'~CYDR~'):
+                try:
+                    _, tur, kim, veri = t.split(b'~', 3)
+                    k = s.kopru.get(kim.decode())
+                    if k is not None:
+                        if veri: k['g'] += base64.b64decode(veri)
+                        if tur == b'CYDR': k['bitti'].set()
+                except Exception:
+                    pass
+                continue
+            cikis += satir
+        # yarim satir: kopru cercevesinin basi olabilirse beklet, degilse (istem '>>> ') hemen ver
+        if s.kt and not (s.kt.startswith(b'~') and (b'~CYD'.startswith(s.kt[:4]) or s.kt.startswith(b'~CYD'))):
+            cikis += s.kt; s.kt = b''
+        return cikis
+
+    def http_kopru(s, m):
+        """Istegi karta USB koprusu cercevesiyle gonder; cevap (ham HTTP) seri akistan toplanir. Kartin koprusu
+        bir istegi bitirmeden yenisini almaz ve ust uste binen cerceveler bozuluyordu: istekler sirayla."""
+        with s.kopru_sira:
+            return s._http_kopru(m)
+
+    def _http_kopru(s, m):
+        with s.kopru_kilit:
+            s.kopru_n += 1; kim = 'k%d' % s.kopru_n
+        k = {'g': b'', 'bitti': threading.Event()}; s.kopru[kim] = k
+        yol, _, sorgu = (m.get('yol') or '/').partition('?')
+        govde = base64.b64decode(m['g']) if m.get('g') else b''
+        istek = {'m': m.get('m', 'GET'), 'p': yol, 'q': sorgu}
+        try:
+            if len(govde) > 1536:
+                raise ValueError('buyuk govde koprude degil Wi-Fi\'den gider')
+            if govde:
+                istek['b'] = base64.b64encode(govde).decode()
+            s.seri_gonder(b'~CYD~' + kim.encode() + b'~' + base64.b64encode(json.dumps(istek).encode()) + b'\n')
+            if not k['bitti'].wait(float(m.get('sn', 60))): raise TimeoutError('kopru cevap vermedi')
+            ham = k['g']; bas, _, g = ham.partition(b'\r\n\r\n')
+            satirlar = bas.split(b'\r\n'); kod = int(satirlar[0].split()[1])
+            h = {}
+            for x in satirlar[1:]:
+                a, _, v = x.decode('latin1').partition(':')
+                if a.strip().lower() in ('content-type', 'cache-control'): h[a.strip()] = v.strip()
+            return kod, h, g
+        finally:
+            s.kopru.pop(kim, None)
+
     def rgb_paketleri(s):
         """Biten WS2812 aktarimlari (30 ms sessizlik): kanal -> GPIO (RMT_SIG_OUT0 = 87), GRB -> RGB."""
         out = []
@@ -328,10 +386,11 @@ class Kart:
             if (s.seri_topla() or s.seri) and s.istemci is None:
                 del s.seri[:-65536]          # dinleyen yok: sakla (acilis satirlari kaybolmasin)
             elif s.seri:
-                b = bytes(s.seri); del s.seri[:len(b)]
-                s.son['seri'] = time.time(); s.satir_coz(b)
-                if b'=== hazir ===' in b or b'>>> ' in b: s.hazir = True
-                s.gonder({'t': 'seri', 'd': b.decode('utf-8', 'replace')})
+                b = s.kopru_ayikla(bytes(s.seri)); del s.seri[:]
+                if b:
+                    s.son['seri'] = time.time(); s.satir_coz(b)
+                    if b'=== hazir ===' in b or b'>>> ' in b: s.hazir = True
+                    s.gonder({'t': 'seri', 'd': b.decode('utf-8', 'replace')})
             m = s.cm.cm_degisen()
             if m:
                 d = {}
@@ -457,6 +516,21 @@ class Kart:
                     return
             except Exception:
                 pass
+        # Yol secimi (olculdu 21 Ara 2026): /api/status Wi-Fi'de 6-18 sn, koprude 0.2 sn; kucuk istekler
+        # koprude ayni ya da daha hizli. Karta giden yon (QEMU UART FIFO) yavas ve kart govde parcalarini
+        # onayla aliyor: 1.5 KB'tan buyuk govdeli istekler Wi-Fi'den (2.7 KB kayit ~2.5 sn).
+        yolak = m.get('yolak', s.a.yolak)
+        if yolak == 'oto':
+            buyuk = len(m.get('g') or '') * 3 // 4 > 1536
+            yolak = 'wifi' if buyuk and s.a.wifi else 'kopru'
+        if yolak == 'kopru':
+            try:
+                kod, h, g = s.http_kopru(m)
+                s.gonder({'t': 'http', 'n': m.get('n'), 'kod': kod, 'h': h, 'g': base64.b64encode(g).decode()})
+            except Exception as e:
+                s.gonder({'t': 'http', 'n': m.get('n'), 'kod': 502, 'h': {'Content-Type': 'text/plain'},
+                          'g': base64.b64encode(('kart cevap vermedi (kopru): %r' % e).encode()).decode()})
+            return
         try:
             c = http.client.HTTPConnection('127.0.0.1', s.a.http_port, timeout=float(m.get('sn', 60)))
             g = base64.b64decode(m['g']) if m.get('g') else None
@@ -536,6 +610,7 @@ def main():
     ap.add_argument('--kur'); ap.add_argument('--bos', action='store_true', help='paketsiz, duz MicroPython')
     ap.add_argument('--ayar', default='{}')
     ap.add_argument('--paket', help='panelin statik dosyalari icin kurulum paketi (json)')
+    ap.add_argument('--yolak', default='oto', choices=('oto', 'wifi', 'kopru'), help='panel istekleri: emule Wi-Fi ya da USB koprusu')
     a = ap.parse_args()
     k = Kart(a); k.baslat()
     if a.kur or a.bos:
