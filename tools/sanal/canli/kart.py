@@ -45,12 +45,24 @@ TURLER = {
             'ic': {14, 13, 12, 15, 2, 25, 32, 33, 39, 36, 18, 23, 19, 5}},
     'oled': {'giris': {0: 1}, 'adc': {}, 'ic': {21, 22, 4, 15}},
     'devkit': {'giris': {0: 1}, 'adc': {}, 'ic': set()},
+    'c3': {'giris': {9: 1}, 'adc': {}, 'ic': {18, 19}},     # BOOT = GPIO9; 18/19 USB
+}
+
+# Cip farklari: QEMU makinesi, kutuphane, Wi-Fi aygiti, firmware adresi, GPIO sayisi, LEDC/RMT sinyal no.
+CIPLER = {
+    'esp32': {'makine': b'esp32-picsimlab', 'lib': 'libqemu-xtensa.so', 'wifi': 'esp32_wifi', 'pin': 40,
+              'ledc': (71, 16), 'rmt': 87, 'ek': []},
+    # C3 (RISC-V) acilisi deterministik zaman ister (-icount); LEDC yalniz 6 dusuk hizli kanal
+    'c3': {'makine': b'esp32c3-picsimlab', 'lib': 'libqemu-riscv32.so', 'wifi': 'esp32c3_wifi', 'pin': 22,
+           'ledc': (45, 6), 'rmt': 51, 'ek': [b'-icount', b'3']},
 }
 
 
 class Kart:
     def __init__(s, a):
-        s.a = a; s.tur = TURLER[a.tur]
+        s.a = a; s.tur = TURLER[a.tur]; s.cip = CIPLER['c3' if a.tur == 'c3' else 'esp32']
+        if os.path.basename(a.lib) != s.cip['lib']:
+            a.lib = os.path.join(os.path.dirname(a.lib), s.cip['lib'])
         s.lib = ctypes.CDLL(a.lib)
         s.lib.qemu_picsimlab_get_internals.restype = ctypes.POINTER(ctypes.c_uint32)
         # Sik olaylar (pin, SPI ekran, bit bit dokunmatik, UART) C'de: cydmodel.so
@@ -97,6 +109,11 @@ class Kart:
         s._py = (I2C(i2c), RMT(rmt))
         setpin = ctypes.cast(s.lib.qemu_picsimlab_set_pin, ctypes.c_void_p)
         g = s.cm.cm_baslat(setpin, ctypes.cast(s._py[0], ctypes.c_void_p), ctypes.cast(s._py[1], ctypes.c_void_p))
+        if hasattr(s.lib, 'qemu_picsimlab_set_pin_hizli'):
+            s.cm.cm_hizli(ctypes.cast(s.lib.qemu_picsimlab_set_pin_hizli, ctypes.c_void_p))
+        if s.cip['pin'] != NPIN:
+            s.cm.cm_pin_sayisi.restype = ctypes.c_void_p
+            g = s.cm.cm_pin_sayisi(s.cip['pin'])
         s.lib.qemu_picsimlab_register_callbacks(ctypes.c_void_p(g))
 
     def pin_deger(s, g):
@@ -121,11 +138,11 @@ class Kart:
         for g, v in list(s.giris.items()):
             s.lib.qemu_picsimlab_set_pin(g + 1, v)
         for g, v in list(s.adc_d.items()):
-            k = M.adc_kanal(g)
+            k = (g if 0 <= g <= 4 else None) if s.a.tur == 'c3' else M.adc_kanal(g)
             if k is not None: s.lib.qemu_picsimlab_set_apin(k, v)
 
     def adc(s, g, v):
-        k = M.adc_kanal(g)
+        k = (g if 0 <= g <= 4 else None) if s.a.tur == 'c3' else M.adc_kanal(g)
         if k is not None:
             s.adc_d[g] = max(0, min(4095, int(v)))
             s.lib.qemu_picsimlab_set_apin(k, s.adc_d[g])
@@ -143,12 +160,14 @@ class Kart:
     # ---- calistir ----
     def baslat(s):
         rom = os.path.dirname(os.path.abspath(s.a.lib)).encode()
-        arg = [b'qemu', b'-M', b'esp32-picsimlab', b'-nographic', b'-L', rom, b'-m', b'4M',
-               b'-drive', ('file=%s,if=mtd,format=raw' % s.a.flash).encode()]
-        if s.a.wifi:
+        arg = [b'qemu', b'-M', s.cip['makine'], b'-nographic', b'-L', rom, b'-m', b'4M',
+               b'-drive', ('file=%s,if=mtd,format=raw' % s.a.flash).encode()] + s.cip['ek']
+        # C3 + Wi-Fi: lcgamboa'nin makinesi MAC'i okumak icin eFuse'u kurulmadan sifirliyor (assert).
+        # C3 yalniz duz MicroPython (panel yok): Wi-Fi'siz.
+        if s.a.wifi and s.a.tur != 'c3':
             # restrict=on: kart internete cikamaz; yalniz kosturucu panele ulasir
-            arg += [b'-nic', ('user,model=esp32_wifi,restrict=on,hostfwd=tcp:127.0.0.1:%d-:80'
-                               % s.a.http_port).encode()]
+            arg += [b'-nic', ('user,model=%s,restrict=on,hostfwd=tcp:127.0.0.1:%d-:80'
+                               % (s.cip['wifi'], s.a.http_port)).encode()]
         s._argv = (ctypes.c_char_p * len(arg))(*arg)
         n0 = os.open(os.devnull, os.O_RDWR); os.dup2(n0, 0); os.dup2(n0, 1)
         hazir = threading.Event()
@@ -172,11 +191,11 @@ class Kart:
             gor = ctypes.cast(s.lib.qemu_picsimlab_get_internals(6), ctypes.POINTER(ctypes.c_float))
         except Exception:
             return {}
-        d = {}
-        for g in range(34):
+        d = {}; ilk, adet = s.cip['ledc']
+        for g in range(min(34, s.cip['pin'])):
             sig = sec[g] & 0x1FF
-            if 71 <= sig <= 86:
-                ch = sig - 71
+            if ilk <= sig < ilk + adet:
+                ch = sig - ilk
                 t = (conf[ch] & 3) + (4 if ch >= 8 else 0)
                 d[g] = [int(frek[t]), round(gor[ch], 1)]
         return d
@@ -217,7 +236,7 @@ class Kart:
             bayt = [int(''.join(map(str, bit[i:i + 8])), 2) for i in range(0, len(bit) - 7, 8)]
             renk = [[bayt[i + 1], bayt[i], bayt[i + 2]] for i in range(0, len(bayt) - 2, 3)]
             sec = s.lib.qemu_picsimlab_get_internals(2)
-            g = next((x for x in range(34) if sec[x] & 0x1FF == 87 + c), -1)
+            g = next((x for x in range(min(34, s.cip['pin'])) if sec[x] & 0x1FF == s.cip['rmt'] + c), -1)
             out.append({'t': 'rgb', 'g': g, 'd': renk[:256]})
         return out
 
@@ -226,7 +245,9 @@ class Kart:
         while True:
             time.sleep(0.04); tur += 1
             if tur % 12 == 0: s.girisleri_tazele()
-            if s.seri_topla() or s.seri:
+            if (s.seri_topla() or s.seri) and s.istemci is None:
+                del s.seri[:-65536]          # dinleyen yok: sakla (acilis satirlari kaybolmasin)
+            elif s.seri:
                 b = bytes(s.seri); del s.seri[:len(b)]
                 if b'=== hazir ===' in b or b'>>> ' in b: s.hazir = True
                 s.gonder({'t': 'seri', 'd': b.decode('utf-8', 'replace')})
@@ -262,6 +283,10 @@ class Kart:
         elif t == 'dokun' and s.ili: s.dokun(float(m['x']), float(m['y']), m.get('bas'))
         elif t == 'reset':
             s.lib.qemu_system_reset_request(3)
+        elif t == 'cihaz' and m.get('tur') == 'dht22':
+            d = m.get('d') or {}; g = int(m['g'])
+            s.cihaz[m['id']] = ('dht22', g)
+            s.cm.cm_dht(g, int(float(d.get('nem', 45)) * 10), int(float(d.get('sicaklik', 24)) * 10))
         elif t == 'cihaz':
             sinif = M.I2C_TURLER.get(m.get('tur'))
             if sinif:
@@ -272,12 +297,14 @@ class Kart:
                 if isinstance(o, M.Ssd1306): s.ekranlar.append(o)
         elif t == 'cihaz_sil':
             o = s.cihaz.pop(m.get('id'), None)
-            if o:
+            if isinstance(o, tuple): s.cm.cm_dht_sil(o[1])
+            elif o:
                 if s.i2c.get(o.adres) is o: s.i2c.pop(o.adres)
                 if o in s.ekranlar: s.ekranlar.remove(o)
         elif t == 'cihaz_ayar':
-            o = s.cihaz.get(m.get('id'))
-            if o and hasattr(o, 'ayarla'): o.ayarla(m.get('d') or {})
+            o = s.cihaz.get(m.get('id')); d = m.get('d') or {}
+            if isinstance(o, tuple): s.cm.cm_dht(o[1], int(float(d.get('nem', 45)) * 10), int(float(d.get('sicaklik', 24)) * 10))
+            elif o and hasattr(o, 'ayarla'): o.ayarla(d)
         elif t == 'http':
             threading.Thread(target=s.http, args=(m,), daemon=True).start()
         elif t == 'tum_ekran':

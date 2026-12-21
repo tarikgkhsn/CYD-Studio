@@ -11,6 +11,8 @@
  */
 #include <stdint.h>
 #include <string.h>
+#include <pthread.h>
+#include <time.h>
 
 #define NPIN 40
 
@@ -25,6 +27,7 @@ typedef struct {
 } geri_t;
 
 static void (*set_pin)(int, int);
+static void (*set_pin_hizli)(int, int);   /* BQL'siz (yamali lcgamboa); yoksa set_pin */
 static int (*py_i2c)(uint8_t, uint8_t, uint16_t);
 static void (*py_rmt)(uint8_t, uint32_t, uint32_t);
 static short pinmap[NPIN + 1];
@@ -108,6 +111,70 @@ static void dokunmatik(int g, int v) {
     dk_son = v;
 }
 
+/* ---- DHT22 (tek tel) ----
+ * Kart hatti >= 0.8 ms dusuk tutup birakinca sensor cevap verir: 80 us 0, 80 us 1, sonra 40 bit
+ * (50 us 0 + 26 us / 70 us 1). Emulasyonda kartin zamani (esp_timer) gercek zamanla akar: darbeleri
+ * ayri bir is parcaciginda, monotonik saatle mesgul bekleyerek uretiyoruz. */
+#define DHT_EN 4
+static int dht_n, dht_g[DHT_EN], dht_veri[DHT_EN][5];
+static volatile int dht_istek = -1;
+static pthread_t dht_thr; static int dht_thr_var;
+static pthread_mutex_t dht_mx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t dht_cv = PTHREAD_COND_INITIALIZER;
+
+static long long simdi_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
+static void bekle_us(long long *t, int us) { *t += us * 1000LL; while (simdi_ns() < *t) ; }
+
+static void *dht_dongu(void *a) {
+    (void)a;
+    void (*sp)(int, int);
+    for (;;) {
+        pthread_mutex_lock(&dht_mx);
+        while (dht_istek < 0) pthread_cond_wait(&dht_cv, &dht_mx);
+        int i = dht_istek; dht_istek = -1;
+        pthread_mutex_unlock(&dht_mx);
+        int gp = dht_g[i], g = gp + 1; int *v = dht_veri[i];
+        sp = set_pin_hizli ? set_pin_hizli : set_pin;
+        /* Hat dustu: kalkmasini mesgul bekleyerek izle (surucu kalkistan sonra en cok 100 us bekler;
+           kosul degiskeniyle uyanmak bu pencereyi kaciriyordu). */
+        long long t0 = simdi_ns(), t;
+        while (pin[gp] == 0 && simdi_ns() - t0 < 60000000LL) ;
+        t = simdi_ns();
+        if (pin[gp] == 0 || t - t0 < 800000LL) continue;       /* baslatma darbesi degil */
+        bekle_us(&t, 10); sp(g, 0); bekle_us(&t, 80); sp(g, 1); bekle_us(&t, 80);
+        for (int b = 0; b < 40; b++) {
+            int bit = (v[b / 8] >> (7 - b % 8)) & 1;
+            /* gercek DHT22: 26 / 70 us. Surucu esigi 48 us; emulasyon sapmasina pay: 18 / 88 us */
+            sp(g, 0); bekle_us(&t, 50); sp(g, 1); bekle_us(&t, bit ? 88 : 18);
+        }
+        sp(g, 0); bekle_us(&t, 50); sp(g, 1);
+    }
+    return 0;
+}
+
+void cm_dht(int gpio, int nem10, int sic10) {
+    int i;
+    for (i = 0; i < dht_n; i++) if (dht_g[i] == gpio) break;
+    if (i == dht_n) { if (dht_n >= DHT_EN) return; dht_n++; }
+    dht_g[i] = gpio;
+    int s = sic10 < 0 ? (0x8000 | -sic10) : sic10;
+    int *v = dht_veri[i];
+    v[0] = (nem10 >> 8) & 255; v[1] = nem10 & 255; v[2] = (s >> 8) & 255; v[3] = s & 255;
+    v[4] = (v[0] + v[1] + v[2] + v[3]) & 255;
+    if (!dht_thr_var) { dht_thr_var = 1; pthread_create(&dht_thr, 0, dht_dongu, 0); }
+}
+void cm_dht_sil(int gpio) {
+    for (int i = 0; i < dht_n; i++) if (dht_g[i] == gpio) { dht_g[i] = dht_g[dht_n - 1]; memcpy(dht_veri[i], dht_veri[dht_n - 1], sizeof dht_veri[i]); dht_n--; return; }
+}
+
+static void dht_pin(int g, int v) {
+    for (int i = 0; i < dht_n; i++) {
+        if (dht_g[i] != g) continue;
+        if (!v) { pthread_mutex_lock(&dht_mx); dht_istek = i; pthread_cond_signal(&dht_cv); pthread_mutex_unlock(&dht_mx); }
+        return;
+    }
+}
+
 /* ---- QEMU geri cagrilari ---- */
 static void c_write_pin(int slot, int v) {
     int g = slot - 1;
@@ -117,6 +184,7 @@ static void c_write_pin(int slot, int v) {
     pin[g] = (uint8_t)v;
     degisen |= (1ULL << g);
     if (dk_var && (g == dk_sck || g == dk_cs)) dokunmatik(g, v);
+    if (dht_n) dht_pin(g, v);
 }
 
 static void c_dir_pin(int slot, int v) {
@@ -133,8 +201,9 @@ static uint8_t c_spi(uint8_t bus, uint16_t ev) {
 }
 
 static int c_i2c(uint8_t bus, uint8_t adr, uint16_t ev) { return py_i2c ? py_i2c(bus, adr, ev) : 1; }
+static int uart_hepsi;   /* C3: UART'in id ozelligi 0 degil; hepsini konsol say */
 static void c_uart(uint8_t u, uint8_t b) {
-    if (u) return;
+    if (u && !uart_hepsi) return;
     uint32_t y = h_yaz;
     if (y - h_oku >= HALKA) return;      /* dolu: dus (okuyucu yetismiyor) */
     halka[y % HALKA] = b; h_yaz = y + 1;
@@ -152,6 +221,9 @@ void *cm_baslat(void *setpin, void *i2c, void *rmt) {
     geri.uart = c_uart; geri.pinmap = pinmap; geri.rmt = c_rmt;
     return &geri;
 }
+/* ESP32-C3: 22 GPIO (pinmap daha uzun olursa makine olmayan pine baglanmaya calisir) */
+void cm_hizli(void *f) { set_pin_hizli = (void (*)(int, int))f; }
+void *cm_pin_sayisi(int n) { pinmap[0] = (short)n; uart_hepsi = 1; return &geri; }
 void cm_ili(int cs, int dc) { ili_var = 1; ili_cs = cs; ili_dc = dc; }
 void cm_dokunmatik(int sck, int mosi, int miso_, int cs, int irq) {
     dk_var = 1; dk_sck = sck; dk_mosi = mosi; dk_miso = miso_; dk_cs = cs; dk_irq = irq;

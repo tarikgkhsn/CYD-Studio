@@ -21,7 +21,7 @@ URL = os.environ.get('CYD_URL', 'https://cyd.nuvaka.com')
 ANAHTAR = os.environ.get('CYD_SANAL_KOSTURUCU_ANAHTAR', '')
 IMAJ = os.environ.get('CANLI_IMAJ', 'cyd-lcg:1')
 HAVUZ = {}
-for p in os.environ.get('CANLI_HAVUZ', 'cyd/cyd:2,cyd/bos:1,oled/cyd:1,devkit/bos:1').split(','):
+for p in os.environ.get('CANLI_HAVUZ', 'cyd/cyd:2,cyd/bos:1,oled/cyd:1,devkit/bos:1,c3/bos:1').split(','):
     if ':' in p:
         k, n = p.split(':'); HAVUZ[k.strip()] = int(n)
 EN_COK = int(os.environ.get('CANLI_EN_COK', '10'))
@@ -30,7 +30,7 @@ KART_DIZIN = os.path.join(KLASOR, 'canli_kartlar')
 KOD = os.path.join(KLASOR, 'canli')
 # Kart turu + yazilim -> altin goruntu. 'bos': CYD Studio'suz duz MicroPython.
 ALTIN = lambda tur, yaz: os.path.join(KLASOR, 'altin', '%s_%s.bin' % (tur, yaz))
-TUR_KART = {'cyd': 'cyd', 'oled': 'oled', 'devkit': 'devkit'}
+TUR_KART = {'cyd': 'cyd', 'oled': 'oled', 'devkit': 'devkit', 'c3': 'c3'}
 
 
 def log(*a):
