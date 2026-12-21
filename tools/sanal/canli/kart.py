@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Canli sanal kart: gercek CYD Studio (ya da duz MicroPython) firmware'i lcgamboa QEMU'da
+(PICSimLab ESP32 makinesi, libqemu-xtensa.so) pin duzeyinde kosar.
+
+Kart pin/SPI/I2C/UART olaylarini modellere (modeller.py) verir; durum degisimleri saniyede
+~8 kez toplu olarak kontrol soketine yazilir. Kontrol: unix soketinde satir satir JSON.
+
+  kart.py --lib /opt/lcg/libqemu-xtensa.so --flash /var/tmp/flash.bin --soket /s/kart.sock \
+          --tur cyd [--wifi]               # canli
+  kart.py ... --kur paket.json             # altin goruntu: paketi yaz, cik
+
+Giden (kart -> kosturucu):
+  {"t":"hazir"}  {"t":"seri","d":"..."}  {"t":"pin","d":{"4":0,...}}  {"t":"pwm","d":{"26":[hz,%]}}
+  {"t":"ekran","ad":"ili9341","w":240,"h":320,"x":0,"y":0,"rw":240,"rh":320,"z":"<zlib b64 RGB565>"}
+  {"t":"ekran","ad":"ssd1306","w":128,"h":64,"z":"<zlib b64 sayfa bellegi>","ters":false,"acik":true}
+  {"t":"http","n":1,"kod":200,"h":{...},"g":"<b64>"}  {"t":"hata","d":"..."}
+Gelen (kosturucu -> kart):
+  {"t":"seri","d":"..."}  {"t":"pin","g":0,"v":0}  {"t":"adc","g":34,"v":0..4095}
+  {"t":"dokun","x":0..1,"y":0..1,"bas":true}  {"t":"reset"}   (guc kapat/ac kosturucuda)
+  {"t":"cihaz","id":"b1","tur":"bmp280","adres":118}  {"t":"cihaz_sil","id":"b1"}
+  {"t":"cihaz_ayar","id":"b1","d":{"sicaklik":30}}
+  {"t":"http","n":1,"m":"GET","yol":"/api/status","h":{},"g":"<b64>"}
+"""
+import argparse, base64, ctypes, json, os, socket, sys, threading, time, zlib
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import modeller as M
+
+NPIN = 40
+W_PIN = ctypes.CFUNCTYPE(None, ctypes.c_int, ctypes.c_int)
+I2C = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint16)
+SPI = ctypes.CFUNCTYPE(ctypes.c_uint8, ctypes.c_uint8, ctypes.c_uint16)
+UART = ctypes.CFUNCTYPE(None, ctypes.c_uint8, ctypes.c_uint8)
+RMT = ctypes.CFUNCTYPE(None, ctypes.c_uint8, ctypes.c_uint32, ctypes.c_uint32)
+
+
+class Geri(ctypes.Structure):
+    _fields_ = [('write_pin', W_PIN), ('dir_pin', W_PIN), ('i2c', I2C), ('spi', SPI),
+                ('uart', UART), ('pinmap', ctypes.POINTER(ctypes.c_short)), ('rmt', RMT)]
+
+
+# Kart turleri: dahili donanim. Pin numaralari boards/<kart>/cyd.py ile ayni.
+TURLER = {
+    'cyd': {'giris': {0: 1, 36: 1, 39: 0}, 'adc': {34: 1800},
+            'ic': {14, 13, 12, 15, 2, 25, 32, 33, 39, 36, 18, 23, 19, 5}},
+    'oled': {'giris': {0: 1}, 'adc': {}, 'ic': {21, 22, 4, 15}},
+    'devkit': {'giris': {0: 1}, 'adc': {}, 'ic': set()},
+}
+
+
+class Kart:
+    def __init__(s, a):
+        s.a = a; s.tur = TURLER[a.tur]
+        s.lib = ctypes.CDLL(a.lib)
+        s.lib.qemu_picsimlab_get_internals.restype = ctypes.POINTER(ctypes.c_uint32)
+        s.pin = [0] * NPIN; s.yon = [0] * NPIN
+        s.degisen = set(); s.seri = bytearray(); s.kilit = threading.Lock()
+        s.pin_dinle = {}                    # gpio -> [model.pin]
+        s.i2c = {}                          # adres -> model
+        s.cihaz = {}                        # id -> model
+        s.ekranlar = []; s.istemci = None; s.yaz_kilit = threading.Lock()
+        s.hazir = False; s.giris = {}; s.adc_d = {}; s.geri_say = 0
+        s.ic = set(s.tur['ic'])
+        if a.tur == 'cyd':
+            s.ili = M.Ili9341(cs=15, dc=2, bl=21); s.ekranlar.append(s.ili)
+            s.dok = M.Xpt2046(s, sck=25, mosi=32, miso=39, cs=33, irq=36)
+            for g in (25, 33): s.pin_dinle.setdefault(g, []).append(s.dok.pin)
+        else:
+            s.ili = None; s.dok = None
+        if a.tur == 'oled':
+            o = M.Ssd1306(0x3C); s.i2c[0x3C] = o; s.ekranlar.append(o)
+        s._geri()
+
+    # ---- QEMU geri cagrilari (QEMU is parcacigi) ----
+    def _geri(s):
+        s.pinmap = (ctypes.c_short * (NPIN + 1))(NPIN, *range(NPIN))
+        pin, degisen, dinle = s.pin, s.degisen, s.pin_dinle
+        ili = s.ili
+
+        def write_pin(slot, v):
+            g = slot - 1
+            if 0 <= g < NPIN and pin[g] != v:
+                pin[g] = v; degisen.add(g)
+                f = dinle.get(g)
+                if f:
+                    for x in f: x(g, v)
+
+        def dir_pin(slot, v):
+            g = slot - 1
+            if 0 <= g < NPIN: s.yon[g] = v
+
+        def spi(bus, ev):
+            if ev & 0xFF:
+                return 0
+            if bus == 0 and ili is not None and pin[15] == 0:
+                ili.bayt(pin[2], ev >> 8)
+            return 0xFF
+
+        def i2c(bus, adr, ev):
+            m = s.i2c.get(adr)
+            if ev <= 2:                     # baslangic (okuma/yazma)
+                if m is None: return 1      # NACK: boyle bir cihaz yok
+                if ev != 0: m.baslat()
+                return 0
+            if m is None: return 0
+            k = ev & 0xFF
+            if k == 5: return m.yaz(ev >> 8)
+            if k == 6: return m.oku() & 0xFF
+            return 0
+
+        def uart(u, b):
+            if u == 0: s.seri.append(b)
+
+        def rmt(c, a, b):
+            pass
+
+        s._cb = Geri(W_PIN(write_pin), W_PIN(dir_pin), I2C(i2c), SPI(spi), UART(uart),
+                     ctypes.cast(s.pinmap, ctypes.POINTER(ctypes.c_short)), RMT(rmt))
+        s.lib.qemu_picsimlab_register_callbacks(ctypes.byref(s._cb))
+
+    # ---- girisler ----
+    def pin_sur(s, g, v):
+        v = 1 if v else 0
+        s.giris[g] = v
+        s.lib.qemu_picsimlab_set_pin(g + 1, v)
+
+    def girisleri_tazele(s):
+        """Reset (acilis, EN, yazilim reset'i) GPIO giris seviyelerini sifirlar: BOOT ve dokunmatigin
+        PENIRQ'su 0 kalirsa kart 'basili' sanar, dokunmatigi durmadan okur (bir cekirdek yer). Istenen
+        seviyeleri ve ADC degerlerini duzenli olarak yeniden ver."""
+        for g, v in list(s.giris.items()):
+            s.lib.qemu_picsimlab_set_pin(g + 1, v)
+        for g, v in list(s.adc_d.items()):
+            k = M.adc_kanal(g)
+            if k is not None: s.lib.qemu_picsimlab_set_apin(k, v)
+
+    def adc(s, g, v):
+        k = M.adc_kanal(g)
+        if k is not None:
+            s.adc_d[g] = max(0, min(4095, int(v)))
+            s.lib.qemu_picsimlab_set_apin(k, s.adc_d[g])
+
+    def seri_gonder(s, b):
+        # uart_receive BQL'i kendisi almaz: almadan cagirmak QEMU'yu dusurur (tcg assert)
+        # QEMU UART FIFO'su 128 bayt ve akis denetimi yok: kucuk parca, kisa ara
+        for i in range(0, len(b), 32):
+            x = bytes(b[i:i + 32])
+            s.lib.bql_lock_impl(b'kart.py', 0)
+            try: s.lib.qemu_picsimlab_uart_receive(0, x, len(x))
+            finally: s.lib.bql_unlock()
+            time.sleep(0.01)
+
+    # ---- calistir ----
+    def baslat(s):
+        rom = os.path.dirname(os.path.abspath(s.a.lib)).encode()
+        arg = [b'qemu', b'-M', b'esp32-picsimlab', b'-nographic', b'-L', rom, b'-m', b'4M',
+               b'-drive', ('file=%s,if=mtd,format=raw' % s.a.flash).encode()]
+        if s.a.wifi:
+            # restrict=on: kart internete cikamaz; yalniz kosturucu panele ulasir
+            arg += [b'-nic', ('user,model=esp32_wifi,restrict=on,hostfwd=tcp:127.0.0.1:%d-:80'
+                               % s.a.http_port).encode()]
+        s._argv = (ctypes.c_char_p * len(arg))(*arg)
+        n0 = os.open(os.devnull, os.O_RDWR); os.dup2(n0, 0); os.dup2(n0, 1)
+        hazir = threading.Event()
+
+        def q():
+            s.lib.qemu_init(len(arg), s._argv, None)
+            for g, v in s.tur['giris'].items(): s.pin_sur(g, v)
+            for g, v in s.tur['adc'].items(): s.adc(g, v)
+            hazir.set()
+            s.lib.qemu_main_loop()
+            os._exit(0)
+        threading.Thread(target=q, daemon=True).start()
+        hazir.wait(60)
+
+    def pwm(s):
+        """LEDC kanallarina bagli pinler: {gpio: [hz, gorev %]}."""
+        try:
+            sec = s.lib.qemu_picsimlab_get_internals(2)
+            conf = s.lib.qemu_picsimlab_get_internals(4)
+            frek = s.lib.qemu_picsimlab_get_internals(5)
+            gor = ctypes.cast(s.lib.qemu_picsimlab_get_internals(6), ctypes.POINTER(ctypes.c_float))
+        except Exception:
+            return {}
+        d = {}
+        for g in range(34):
+            sig = sec[g] & 0x1FF
+            if 71 <= sig <= 86:
+                ch = sig - 71
+                t = (conf[ch] & 3) + (4 if ch >= 8 else 0)
+                d[g] = [int(frek[t]), round(gor[ch], 1)]
+        return d
+
+    # ---- disari bildirim ----
+    def gonder(s, m):
+        c = s.istemci
+        if c is None: return
+        try:
+            with s.yaz_kilit:
+                c.sendall((json.dumps(m, separators=(',', ':')) + '\n').encode())
+        except OSError:
+            s.istemci = None
+
+    def ekran_paketi(s, e, hepsi=False):
+        if isinstance(e, M.Ili9341):
+            w, h = e.boyut(); k = e.kirli
+            if hepsi: k.ekle(0, 0, w - 1, h - 1)
+            if not k.var(): return None
+            x0, y0 = max(0, k.x0), max(0, k.y0); x1, y1 = min(w - 1, k.x1), min(h - 1, k.y1)
+            k.temizle()
+            if x1 < x0 or y1 < y0: return None
+            fb = e.fb; b = bytearray()
+            for y in range(y0, y1 + 1):
+                o = (y * w + x0) * 2; b += fb[o:o + (x1 - x0 + 1) * 2]
+            return {'t': 'ekran', 'ad': 'ili9341', 'w': w, 'h': h, 'x': x0, 'y': y0,
+                    'rw': x1 - x0 + 1, 'rh': y1 - y0 + 1, 'acik': e.acik,
+                    'z': base64.b64encode(zlib.compress(bytes(b), 6)).decode()}
+        k = e.kirli
+        if not (k.var() or hepsi): return None
+        k.temizle()
+        return {'t': 'ekran', 'ad': 'ssd1306', 'id': getattr(e, 'id', ''), 'w': e.w, 'h': e.h,
+                'acik': e.acik, 'ters': e.ters, 'z': base64.b64encode(zlib.compress(bytes(e.ram))).decode()}
+
+    def bildir_dongu(s):
+        son_pwm = {}; son_pin = {}; tur = 0
+        while True:
+            time.sleep(0.125); tur += 1
+            if tur % 4 == 0: s.girisleri_tazele()
+            if s.seri:
+                b = bytes(s.seri); del s.seri[:len(b)]
+                if b'=== hazir ===' in b or b'>>> ' in b: s.hazir = True
+                s.gonder({'t': 'seri', 'd': b.decode('utf-8', 'replace')})
+            if s.degisen:
+                g = list(s.degisen); s.degisen.clear()
+                d = {}
+                for x in g:
+                    if x in s.ic: continue
+                    v = s.pin[x]
+                    if son_pin.get(x) != v: d[str(x)] = v; son_pin[x] = v
+                if d: s.gonder({'t': 'pin', 'd': d})
+            p = s.pwm()
+            if p != son_pwm:
+                s.gonder({'t': 'pwm', 'd': {str(k): v for k, v in p.items()}}); son_pwm = p
+            for e in list(s.ekranlar):
+                m = s.ekran_paketi(e)
+                if m: s.gonder(m)
+
+    # ---- kontrol ----
+    def komut(s, m):
+        t = m.get('t')
+        if t == 'seri': s.seri_gonder(m.get('d', '').encode())
+        elif t == 'pin': s.pin_sur(int(m['g']), int(m['v']))
+        elif t == 'adc': s.adc(int(m['g']), int(m['v']))
+        elif t == 'dokun' and s.dok: s.dok.dokun(float(m['x']), float(m['y']), m.get('bas'), s.ili.yon())
+        elif t == 'reset':
+            s.lib.qemu_system_reset_request(3)
+        elif t == 'cihaz':
+            sinif = M.I2C_TURLER.get(m.get('tur'))
+            if sinif:
+                o = sinif(int(m.get('adres') or 0) or sinif().adres)
+                o.id = m['id']
+                if m.get('d') and hasattr(o, 'ayarla'): o.ayarla(m['d'])
+                s.cihaz[m['id']] = o; s.i2c[o.adres] = o
+                if isinstance(o, M.Ssd1306): s.ekranlar.append(o)
+        elif t == 'cihaz_sil':
+            o = s.cihaz.pop(m.get('id'), None)
+            if o:
+                if s.i2c.get(o.adres) is o: s.i2c.pop(o.adres)
+                if o in s.ekranlar: s.ekranlar.remove(o)
+        elif t == 'cihaz_ayar':
+            o = s.cihaz.get(m.get('id'))
+            if o and hasattr(o, 'ayarla'): o.ayarla(m.get('d') or {})
+        elif t == 'http':
+            threading.Thread(target=s.http, args=(m,), daemon=True).start()
+        elif t == 'tum_ekran':
+            for e in s.ekranlar:
+                p = s.ekran_paketi(e, hepsi=True)
+                if p: s.gonder(p)
+
+    def http(s, m):
+        import http.client
+        try:
+            c = http.client.HTTPConnection('127.0.0.1', s.a.http_port, timeout=float(m.get('sn', 60)))
+            g = base64.b64decode(m['g']) if m.get('g') else None
+            c.request(m.get('m', 'GET'), m.get('yol', '/'), body=g, headers=m.get('h') or {})
+            r = c.getresponse(); b = r.read()
+            s.gonder({'t': 'http', 'n': m.get('n'), 'kod': r.status,
+                      'h': {k: v for k, v in r.getheaders() if k.lower() in ('content-type', 'cache-control')},
+                      'g': base64.b64encode(b).decode()})
+        except Exception as e:
+            s.gonder({'t': 'http', 'n': m.get('n'), 'kod': 502, 'h': {'Content-Type': 'text/plain'},
+                      'g': base64.b64encode(('kart cevap vermedi: %r' % e).encode()).decode()})
+
+    def sunucu(s):
+        yol = s.a.soket
+        try: os.unlink(yol)
+        except OSError: pass
+        sv = socket.socket(socket.AF_UNIX); sv.bind(yol); sv.listen(1)
+        while True:
+            c, _ = sv.accept(); s.istemci = c
+            s.gonder({'t': 'merhaba', 'tur': s.a.tur, 'hazir': s.hazir,
+                      'ekran': s.ili and [s.ili.madctl, getattr(s.ili, 'en_x', 0), getattr(s.ili, 'en_y', 0)]})
+            s.komut({'t': 'tum_ekran'})
+            tampon = b''
+            while True:
+                try: x = c.recv(65536)
+                except OSError: x = b''
+                if not x: break
+                tampon += x
+                while b'\n' in tampon:
+                    satir, tampon = tampon.split(b'\n', 1)
+                    try: s.komut(json.loads(satir))
+                    except Exception as e: s.gonder({'t': 'hata', 'd': repr(e)[:200]})
+            s.istemci = None
+
+
+# ---- altin goruntu: kurulum paketini ham REPL'den yaz ----
+def kur(k, paket, ek_ayar):
+    def bekle(isaret, sn):
+        t = time.time()
+        while time.time() - t < sn:
+            if isaret in k.seri: return True
+            time.sleep(0.1); k.girisleri_tazele()
+        return False
+
+    def ham(kod):
+        k.seri.clear(); k.seri_gonder(kod.encode() + b'\x04')
+        if not bekle(b'\x04>', 120): raise RuntimeError('ham REPL cevap vermedi: %r' % bytes(k.seri[-200:]))
+        out = bytes(k.seri)
+        if b'Traceback' in out: raise RuntimeError(out.decode('utf-8', 'replace')[-400:])
+    if not bekle(b'>>> ', 240): raise RuntimeError('REPL gelmedi: %r' % bytes(k.seri[-300:]))
+    time.sleep(1); k.seri.clear(); k.seri_gonder(b'\r\x03\x03\x01')
+    if not bekle(b'raw REPL', 20): raise RuntimeError('ham REPL acilmadi')
+    p = json.load(open(paket)) if paket else {'dosyalar': {}, 'ayar': {}}
+    dos = dict(p.get('dosyalar') or {})
+    ayar = dict(p.get('ayar') or {}); ayar.update(ek_ayar)
+    if paket: dos['config.json'] = json.dumps(ayar)
+    for ad, icerik in dos.items():
+        veri = icerik.encode() if isinstance(icerik, str) else icerik
+        ham("f=open('/%s','wb')" % ad)
+        for i in range(0, len(veri), 768):
+            ham("import ubinascii;f.write(ubinascii.a2b_base64('%s'))" % base64.b64encode(veri[i:i + 768]).decode())
+        ham('f.close()')
+        sys.stderr.write('yazildi %s %d\n' % (ad, len(veri)))
+    for ad, icerik in (p.get('ornekler') or {}).items():
+        pass   # ornekler Atolye/panelden gelir; altin goruntu sade kalir
+    ham("import os;os.sync() if hasattr(os,'sync') else None;print(os.listdir('/'))")
+    sys.stderr.write(bytes(k.seri).decode('utf-8', 'replace') + '\n')
+    time.sleep(2)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--lib', required=True); ap.add_argument('--flash', required=True)
+    ap.add_argument('--soket', default='/s/kart.sock'); ap.add_argument('--tur', default='cyd')
+    ap.add_argument('--wifi', action='store_true'); ap.add_argument('--http-port', type=int, default=18080)
+    ap.add_argument('--kur'); ap.add_argument('--bos', action='store_true', help='paketsiz, duz MicroPython')
+    ap.add_argument('--ayar', default='{}')
+    a = ap.parse_args()
+    k = Kart(a); k.baslat()
+    if a.kur or a.bos:
+        try:
+            kur(k, a.kur, json.loads(a.ayar)); sys.stderr.write('KURULDU\n')
+        except Exception as e:
+            sys.stderr.write('KURULUM HATASI %s\n' % e); os._exit(2)
+        os._exit(0)
+    threading.Thread(target=k.bildir_dongu, daemon=True).start()
+    k.sunucu()
+
+
+if __name__ == '__main__':
+    main()

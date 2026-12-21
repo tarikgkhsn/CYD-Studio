@@ -1,0 +1,290 @@
+#!/usr/bin/env python3
+"""Canli sanal kart koşturucusu: hazir bekleyen canli kartlar (cyd-lcg kapsayicisi, kart.py)
+ve sunucuyla tek bir WebSocket. Tarayici <-> sunucu <-> bu surec <-> kart.py.
+
+Ortam (havuz.py ile ayni /etc/cyd-runner/ayar + env):
+  CYD_URL, CYD_SANAL_KOSTURUCU_ANAHTAR, KLASOR
+  CANLI_HAVUZ="cyd/cyd:2,cyd/bos:1,oled/cyd:1,devkit/bos:1"   tur/yazilim:hazir adet
+  CANLI_EN_COK=10        ayni anda en cok canli kart (hazir + kullanilan)
+  CANLI_SURE=1800        bir oturumun en uzun suresi (sn)
+
+Sunucudan:  {"t":"ac","o":ID,"kart":"cyd","yazilim":"cyd"}  {"t":"kapat","o":ID}
+            {"o":ID,"t":"guc","acik":false}  {"o":ID,"t":"yeniden_kur"}  {"o":ID, ...kart.py komutu}
+Sunucuya:   {"o":ID, ...kart.py olayi}  {"o":ID,"t":"durum","d":"aciliyor|hazir|kapali|bitti","neden":..}
+            {"t":"kapasite","hazir":{"cyd/cyd":2},"calisan":3,"en_cok":10}
+"""
+import base64, json, os, shutil, socket, ssl, struct, subprocess, sys, threading, time, uuid
+from urllib.parse import urlparse
+
+KLASOR = os.environ.get('KLASOR', '/opt/cyd-runner')
+URL = os.environ.get('CYD_URL', 'https://cyd.nuvaka.com')
+ANAHTAR = os.environ.get('CYD_SANAL_KOSTURUCU_ANAHTAR', '')
+IMAJ = os.environ.get('CANLI_IMAJ', 'cyd-lcg:1')
+HAVUZ = {}
+for p in os.environ.get('CANLI_HAVUZ', 'cyd/cyd:2,cyd/bos:1,oled/cyd:1,devkit/bos:1').split(','):
+    if ':' in p:
+        k, n = p.split(':'); HAVUZ[k.strip()] = int(n)
+EN_COK = int(os.environ.get('CANLI_EN_COK', '10'))
+SURE = int(os.environ.get('CANLI_SURE', '1800'))
+KART_DIZIN = os.path.join(KLASOR, 'canli_kartlar')
+KOD = os.path.join(KLASOR, 'canli')
+# Kart turu + yazilim -> altin goruntu. 'bos': CYD Studio'suz duz MicroPython.
+ALTIN = lambda tur, yaz: os.path.join(KLASOR, 'altin', '%s_%s.bin' % (tur, yaz))
+TUR_KART = {'cyd': 'cyd', 'oled': 'oled', 'devkit': 'devkit'}
+
+
+def log(*a):
+    print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+# ------------------------------------------------------------------ WebSocket (istemci, stdlib)
+class WS:
+    def __init__(s, url, basliklar):
+        u = urlparse(url); s.kilit = threading.Lock()
+        port = u.port or (443 if u.scheme == 'wss' else 80)
+        ham = socket.create_connection((u.hostname, port), timeout=30)
+        if u.scheme == 'wss':
+            ham = ssl.create_default_context().wrap_socket(ham, server_hostname=u.hostname)
+        s.s = ham
+        k = base64.b64encode(os.urandom(16)).decode()
+        istek = ['GET %s HTTP/1.1' % (u.path or '/'), 'Host: %s' % u.hostname, 'Upgrade: websocket',
+                 'Connection: Upgrade', 'Sec-WebSocket-Key: ' + k, 'Sec-WebSocket-Version: 13',
+                 'User-Agent: cyd-kosturucu/1'] + ['%s: %s' % x for x in basliklar.items()]
+        s.s.sendall(('\r\n'.join(istek) + '\r\n\r\n').encode())
+        cevap = b''
+        while b'\r\n\r\n' not in cevap:
+            x = s.s.recv(4096)
+            if not x: raise OSError('baglanti kapandi (el sikisma)')
+            cevap += x
+        bas, s.artik = cevap.split(b'\r\n\r\n', 1)
+        if b' 101 ' not in bas.split(b'\r\n')[0]:
+            raise OSError('WebSocket reddedildi: %s' % bas.split(b'\r\n')[0].decode('latin1'))
+        s.s.settimeout(None)
+
+    def _oku(s, n):
+        while len(s.artik) < n:
+            x = s.s.recv(65536)
+            if not x: raise OSError('baglanti kapandi')
+            s.artik += x
+        b, s.artik = s.artik[:n], s.artik[n:]
+        return b
+
+    def gonder(s, metin, op=1):
+        v = metin.encode() if isinstance(metin, str) else metin
+        n = len(v); maske = os.urandom(4)
+        if n < 126: bas = struct.pack('!BB', 0x80 | op, 0x80 | n)
+        elif n < 65536: bas = struct.pack('!BBH', 0x80 | op, 0xFE, n)
+        else: bas = struct.pack('!BBQ', 0x80 | op, 0xFF, n)
+        m = bytes(b ^ maske[i & 3] for i, b in enumerate(v)) if n < 4096 else _maskele(v, maske)
+        with s.kilit:
+            s.s.sendall(bas + maske + m)
+
+    def al(s):
+        parca = b''
+        while True:
+            b0, b1 = s._oku(2)
+            op = b0 & 15; n = b1 & 127
+            if n == 126: n = struct.unpack('!H', s._oku(2))[0]
+            elif n == 127: n = struct.unpack('!Q', s._oku(8))[0]
+            maske = s._oku(4) if b1 & 0x80 else None
+            v = s._oku(n)
+            if maske: v = _maskele(v, maske)
+            if op == 9: s.gonder(v, 10); continue
+            if op == 10: continue
+            if op == 8: raise OSError('sunucu kapatti')
+            parca += v
+            if b0 & 0x80: return parca.decode('utf-8', 'replace')
+
+    def kapat(s):
+        try: s.s.close()
+        except OSError: pass
+
+
+def _maskele(v, m):
+    n = len(v); a = int.from_bytes(v, 'little')
+    k = int.from_bytes((m * (n // 4 + 1))[:n], 'little')
+    return (a ^ k).to_bytes(n, 'little')
+
+
+# ------------------------------------------------------------------ canli kart
+class CanliKart:
+    def __init__(s, k, tur, yazilim):
+        s.k = k; s.tur = tur; s.yazilim = yazilim; s.id = uuid.uuid4().hex[:12]
+        s.dizin = os.path.join(KART_DIZIN, s.id); os.makedirs(os.path.join(s.dizin, 's'), exist_ok=True)
+        os.chmod(os.path.join(s.dizin, 's'), 0o777)
+        shutil.copyfile(ALTIN(tur, yazilim), os.path.join(s.dizin, 'flash.bin'))
+        s.oturum = None; s.hazir = False; s.sok = None; s.ad = None; s.bitti = False
+        s.olusma = time.time(); s.cihazlar = {}
+        s.ac()
+
+    def ac(s):
+        s.ad = 'cl-' + s.id + '-' + uuid.uuid4().hex[:4]; s.hazir = False
+        arg = ['docker', 'run', '-d', '--rm', '--name', s.ad, '--user', '%d:%d' % (os.getuid(), os.getgid()),
+               '--network', 'none', '--read-only', '--tmpfs', '/var/tmp:size=16m', '--cpus=1', '--memory=384m',
+               '--pids-limit=64', '-v', '%s:/k:ro' % KOD, '-v', '%s:/f' % s.dizin, '-v', '%s/s:/s' % s.dizin,
+               IMAJ, 'python3', '/k/kart.py', '--lib', '/opt/lcg/libqemu-xtensa.so', '--flash', '/f/flash.bin',
+               '--soket', '/s/kart.sock', '--tur', TUR_KART[s.tur], '--wifi']
+        subprocess.run(arg, check=True, stdout=subprocess.DEVNULL)
+        threading.Thread(target=s.oku, daemon=True).start()
+
+    def oku(s):
+        yol = os.path.join(s.dizin, 's', 'kart.sock'); c = None
+        for _ in range(120):
+            try:
+                c = socket.socket(socket.AF_UNIX); c.connect(yol); break
+            except OSError:
+                c = None; time.sleep(0.5)
+        if c is None:
+            log('kart soketi yok', s.id); s.kapat(); return
+        s.sok = c
+        for i, m in list(s.cihazlar.items()): s.komut(m)        # guc ac sonrasi devre geri
+        tampon = b''; isaret = b'=== hazir ===' if s.yazilim == 'cyd' else b'>>> '; seri = b''
+        while True:
+            try: x = c.recv(1 << 20)
+            except OSError: x = b''
+            if not x: break
+            tampon += x
+            while b'\n' in tampon:
+                satir, tampon = tampon.split(b'\n', 1)
+                if not s.hazir and b'"t":"seri"' in satir:
+                    seri = (seri + json.loads(satir).get('d', '').encode())[-200:]
+                    if isaret in seri:
+                        s.hazir = True; s.k.durum(s, 'hazir')
+                if s.oturum:
+                    s.k.ilet(s.oturum, satir)
+        s.sok = None
+
+    def komut(s, m):
+        if m.get('t') == 'cihaz': s.cihazlar[m.get('id')] = m
+        elif m.get('t') == 'cihaz_sil': s.cihazlar.pop(m.get('id'), None)
+        c = s.sok
+        if c:
+            try: c.sendall((json.dumps(m, separators=(',', ':')) + '\n').encode())
+            except OSError: pass
+
+    def durdur(s):
+        subprocess.run(['docker', 'rm', '-f', s.ad], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        c = s.sok; s.sok = None; s.hazir = False
+        if c:
+            try: c.close()
+            except OSError: pass
+
+    def kapat(s):
+        s.bitti = True; s.durdur()
+        shutil.rmtree(s.dizin, ignore_errors=True)
+
+
+class Kosturucu:
+    def __init__(s):
+        s.kartlar = []; s.kilit = threading.Lock(); s.ws = None
+        os.makedirs(KART_DIZIN, exist_ok=True)
+        # onceki calismadan kalanlar
+        x = subprocess.run(['docker', 'ps', '-aq', '--filter', 'name=^cl-'], capture_output=True, text=True).stdout.split()
+        if x: subprocess.run(['docker', 'rm', '-f'] + x, stdout=subprocess.DEVNULL)
+        shutil.rmtree(KART_DIZIN, ignore_errors=True); os.makedirs(KART_DIZIN, exist_ok=True)
+
+    def gonder(s, m):
+        w = s.ws
+        if w:
+            try: w.gonder(json.dumps(m, separators=(',', ':')))
+            except OSError: pass
+
+    def ilet(s, oturum, satir):
+        """Kart olayini oturum kimligiyle sunucuya: JSON'u acmadan basa ekle."""
+        w = s.ws
+        if w:
+            try: w.gonder(b'{"o":"' + oturum.encode() + b'",' + satir[1:])
+            except OSError: pass
+
+    def durum(s, kart, d, **ek):
+        if kart.oturum: s.gonder(dict({'o': kart.oturum, 't': 'durum', 'd': d}, **ek))
+
+    def kapasite(s):
+        h = {}
+        for k in s.kartlar:
+            if not k.oturum and k.hazir: h['%s/%s' % (k.tur, k.yazilim)] = h.get('%s/%s' % (k.tur, k.yazilim), 0) + 1
+        s.gonder({'t': 'kapasite', 'hazir': h, 'calisan': len(s.kartlar), 'en_cok': EN_COK,
+                  'turler': sorted(t for t in HAVUZ if os.path.exists(ALTIN(*t.split('/'))))})
+
+    def doldur(s):
+        with s.kilit:
+            s.kartlar = [k for k in s.kartlar if not k.bitti]
+            for tur, n in HAVUZ.items():
+                t, y = tur.split('/')
+                if not os.path.exists(ALTIN(t, y)): continue
+                bos = sum(1 for k in s.kartlar if not k.oturum and k.tur == t and k.yazilim == y)
+                while bos < n and len(s.kartlar) < EN_COK:
+                    try:
+                        s.kartlar.append(CanliKart(s, t, y)); bos += 1; log('hazirlaniyor', tur)
+                    except Exception as e:
+                        log('kart acilamadi', tur, e); break
+
+    def mesaj(s, m):
+        t = m.get('t'); o = m.get('o')
+        if t == 'ac':
+            tur, yaz = m.get('kart', 'cyd'), m.get('yazilim', 'cyd')
+            if '%s/%s' % (tur, yaz) not in HAVUZ or not os.path.exists(ALTIN(tur, yaz)):
+                s.gonder({'o': o, 't': 'durum', 'd': 'bitti', 'neden': 'bu kart turu yok'}); return
+            with s.kilit:
+                aday = [k for k in s.kartlar if not k.oturum and not k.bitti and k.tur == tur and k.yazilim == yaz]
+                aday.sort(key=lambda k: (not k.hazir, k.olusma))
+                k = aday[0] if aday else None
+                if k is None and len(s.kartlar) < EN_COK:
+                    k = CanliKart(s, tur, yaz); s.kartlar.append(k)
+                if k is None:
+                    s.gonder({'o': o, 't': 'durum', 'd': 'bitti', 'neden': 'dolu'}); return
+                k.oturum = o; k.baslangic = time.time()
+            s.gonder({'o': o, 't': 'durum', 'd': 'hazir' if k.hazir else 'aciliyor'})
+            k.komut({'t': 'tum_ekran'})
+            log('oturum', o[:8], tur, yaz, 'hazir' if k.hazir else 'aciliyor')
+            return
+        k = next((x for x in s.kartlar if x.oturum == o and o), None)
+        if k is None:
+            if o and t != 'kapat': s.gonder({'o': o, 't': 'durum', 'd': 'bitti', 'neden': 'oturum yok'})
+            return
+        if t == 'kapat':
+            k.kapat(); log('oturum bitti', o[:8])
+        elif t == 'guc':
+            if m.get('acik') and not k.sok:
+                k.ac(); s.durum(k, 'aciliyor')
+            elif not m.get('acik'):
+                k.durdur(); s.durum(k, 'kapali')
+        elif t == 'yeniden_kur':
+            k.durdur(); shutil.copyfile(ALTIN(k.tur, k.yazilim), os.path.join(k.dizin, 'flash.bin'))
+            k.ac(); s.durum(k, 'aciliyor', neden='yeniden kuruldu')
+        else:
+            k.komut({x: v for x, v in m.items() if x != 'o'})
+
+    def bekci(s):
+        while True:
+            time.sleep(5)
+            for k in list(s.kartlar):
+                if k.oturum and time.time() - getattr(k, 'baslangic', time.time()) > SURE:
+                    s.durum(k, 'bitti', neden='sure doldu'); k.kapat()
+                elif not k.oturum and not k.hazir and time.time() - k.olusma > 600:
+                    log('hazir olamadi, atiliyor', k.id); k.kapat()
+            s.doldur(); s.kapasite()
+
+    def calis(s):
+        s.doldur()
+        threading.Thread(target=s.bekci, daemon=True).start()
+        u = URL.replace('https://', 'wss://').replace('http://', 'ws://') + '/api/sanal/kosturucu/ws'
+        bekle = 2
+        while True:
+            try:
+                s.ws = WS(u, {'Authorization': 'Bearer ' + ANAHTAR}); bekle = 2
+                log('sunucuya baglandi'); s.kapasite()
+                while True:
+                    s.mesaj(json.loads(s.ws.al()))
+            except Exception as e:
+                log('sunucu baglantisi:', e)
+            s.ws = None
+            # baglanti kopunca oturumlar biter (tarayici da kopar)
+            for k in list(s.kartlar):
+                if k.oturum: k.kapat()
+            time.sleep(bekle); bekle = min(bekle * 2, 60)
+
+
+if __name__ == '__main__':
+    if not ANAHTAR: sys.exit('CYD_SANAL_KOSTURUCU_ANAHTAR yok')
+    Kosturucu().calis()

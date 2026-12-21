@@ -25,3 +25,23 @@ Dosyalar:
 
 Ölçüldü (21 Ara 2026): açılış ~40 sn, boş Python RAM'i 110 KB (proje çalışırken 93 KB), proje
 yükle/çalıştır/durdur HTTP üzerinden; Durdur'a uyma ve `finally` gerçek kartla aynı.
+
+## Canli sanal kart (laboratuvar) — `canli/`
+
+Sitedeki /tr/sanal-kart/ sayfasi: kullanici karti ve modulleri secer, kablolar, kart **canli** calisir.
+Toplu is API'sinden (havuz.py) farki: firmware'e dokunulmaz, kart pin duzeyinde emule edilir.
+
+- QEMU: [lcgamboa/qemu](https://github.com/lcgamboa/qemu) `picsimlab-esp32` dali, `libqemu-xtensa.so`
+  olarak (GPL-2; kaynak oradan, `build_libqemu-esp32.sh`). Makine `esp32-picsimlab`: GPIO, SPI, I2C,
+  UART ve LEDC olaylari geri cagri olarak disari cikar; sanal Wi-Fi (PICSimLabWifi) ve OpenETH var.
+- `kart.py`: kapsayici icinde bir kart. Modeller (`modeller.py`): ILI9341 (SPI, CS=GPIO15, DC=GPIO2),
+  XPT2046 (yazilim SPI, bit bit), SSD1306 / BMP280 / AHT20 (I2C). Durum ~8 Hz toplu olarak unix
+  soketine; kontrol ayni soketten (satir satir JSON, dosyanin basinda). `--kur paket.json` altin goruntu.
+- `kosturucu.py`: tr2'de `cyd-canli.service`. Hazir kart havuzu (`CANLI_HAVUZ`), sunucuya tek WebSocket
+  (`/api/sanal/kosturucu/ws`), oturum basina kart; guc kes/ac, yeniden kur, panel vekili (`hostfwd`).
+- Imaj `cyd-lcg:1` (ubuntu 24.04 + calisma kutuphaneleri + /opt/lcg). Altin goruntuler
+  `/opt/cyd-runner/altin/<kart>_<yazilim>.bin`; CYD Studio olanlar gercek kurulum paketiyle hazirlanir.
+
+Olculen (21 Ara 2026): Wi-Fi'li CYD acilisi ~110 sn, hazir kart bosta ~%40 cekirdek, ~200 MB.
+Dikkat: reset GPIO giris seviyelerini sifirlar; kart.py BOOT/PENIRQ gibi girisleri duzenli yeniden verir
+(yoksa dokunmatik durmadan okunur, bir cekirdek gider). UART'a yazarken BQL tutulmali.
