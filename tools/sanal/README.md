@@ -45,3 +45,8 @@ Toplu is API'sinden (havuz.py) farki: firmware'e dokunulmaz, kart pin duzeyinde 
 Olculen (21 Ara 2026): Wi-Fi'li CYD acilisi ~110 sn, hazir kart bosta ~%40 cekirdek, ~200 MB.
 Dikkat: reset GPIO giris seviyelerini sifirlar; kart.py BOOT/PENIRQ gibi girisleri duzenli yeniden verir
 (yoksa dokunmatik durmadan okunur, bir cekirdek gider). UART'a yazarken BQL tutulmali.
+
+`cydmodel.c` (pin tablosu, ILI9341, bit bit XPT2046, UART halkasi) C'de: Python geri cagrilari tam ekran
+cizimde ~150 bin cagri demekti, ekran saniyelerce gecikiyordu. Derleme (kapsayiciyla ayni glibc, ubuntu 24.04):
+`gcc -O2 -shared -fPIC -o cydmodel.so cydmodel.c`; `.so` `canli/` klasorune (`/opt/cyd-runner/canli/`) konur.
+Panelin statik dosyalari (`index.html`, belgeler) `paket_<kart>.json`'dan verilir: emule Wi-Fi ~3 KB/sn.

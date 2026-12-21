@@ -1,0 +1,187 @@
+/*
+ * Canli sanal kartin sik olaylari icin C modelleri (kart.py ctypes ile yukler).
+ *
+ * QEMU (lcgamboa PICSimLab ESP32) her SPI baytini ve her pin degisimini bir geri cagri olarak verir.
+ * Bunlari Python'da islemek tam ekran bir cizim icin ~150 bin cagri demekti: ekran saniyelerce gecikiyor,
+ * emulasyon da yavasliyordu. Burada: pin tablosu, ILI9341 (SPI), XPT2046 (yazilim SPI, bit bit),
+ * UART halkasi. Seyrek olanlar (I2C, RMT) Python'a iletilir. Python durumu yoklar (kilitsiz; yarim kalan
+ * bir cizim bir sonraki yoklamada tamamlanir).
+ *
+ * Derleme: gcc -O2 -shared -fPIC -o cydmodel.so cydmodel.c
+ */
+#include <stdint.h>
+#include <string.h>
+
+#define NPIN 40
+
+typedef struct {
+    void (*write_pin)(int, int);
+    void (*dir_pin)(int, int);
+    int (*i2c)(uint8_t, uint8_t, uint16_t);
+    uint8_t (*spi)(uint8_t, uint16_t);
+    void (*uart)(uint8_t, uint8_t);
+    const short *pinmap;
+    void (*rmt)(uint8_t, uint32_t, uint32_t);
+} geri_t;
+
+static void (*set_pin)(int, int);
+static int (*py_i2c)(uint8_t, uint8_t, uint16_t);
+static void (*py_rmt)(uint8_t, uint32_t, uint32_t);
+static short pinmap[NPIN + 1];
+static geri_t geri;
+
+static volatile uint8_t pin[NPIN], yon[NPIN];
+static volatile uint64_t degisen;       /* bit g: pin g degisti (ya da cikisa dondu) */
+
+/* ---- UART0 halkasi ---- */
+#define HALKA 65536
+static uint8_t halka[HALKA];
+static volatile uint32_t h_yaz, h_oku;
+
+/* ---- ILI9341 ---- */
+static int ili_var, ili_cs = 15, ili_dc = 2;
+static uint8_t fb[320 * 240 * 2];
+static volatile int madctl, ili_acik;
+static int cmd, nargs, yaz, yarim = -1, x0, x1 = 319, y0, y1 = 239, cx, cy;
+static uint8_t args[4];
+static volatile int kx0 = 1 << 30, ky0 = 1 << 30, kx1 = -1, ky1 = -1;
+static volatile uint32_t ili_bayt;
+
+static inline int gen(void) { return (madctl & 0x20) ? 240 : 320; }   /* bu panelde MV kapali = 320x240 */
+static inline int yuk(void) { return (madctl & 0x20) ? 320 : 240; }
+
+static void kirli(int a, int b, int c, int d) {
+    if (a < kx0) kx0 = a;
+    if (b < ky0) ky0 = b;
+    if (c > kx1) kx1 = c;
+    if (d > ky1) ky1 = d;
+}
+
+static void ili(int dc, uint8_t b) {
+    ili_bayt++;
+    if (!dc) {
+        cmd = b; nargs = 0; yarim = -1; yaz = (b == 0x2C);
+        if (yaz) { cx = x0; cy = y0; kirli(x0, y0, x1, y1); }
+        else if (b == 0x29) ili_acik = 1;
+        else if (b == 0x28) ili_acik = 0;
+        return;
+    }
+    if (yaz) {
+        if (yarim < 0) { yarim = b; return; }
+        int w = gen(), h = yuk();
+        if (cx < w && cy < h) { int o = (cy * w + cx) * 2; fb[o] = (uint8_t)yarim; fb[o + 1] = b; }
+        yarim = -1;
+        if (++cx > x1) { cx = x0; cy++; }
+        return;
+    }
+    if (nargs < 4) args[nargs] = b;
+    nargs++;
+    if (nargs == 4 && cmd == 0x2A) { x0 = args[0] << 8 | args[1]; x1 = args[2] << 8 | args[3]; }
+    else if (nargs == 4 && cmd == 0x2B) { y0 = args[0] << 8 | args[1]; y1 = args[2] << 8 | args[3]; }
+    else if (nargs == 1 && cmd == 0x36) { if ((madctl ^ b) & 0x20) kirli(0, 0, 319, 319); madctl = b; }
+}
+
+/* ---- XPT2046 (yazilim SPI) ---- */
+static int dk_var, dk_sck = 25, dk_mosi = 32, dk_miso = 39, dk_cs = 33, dk_irq = 36;
+static volatile int dk_basili, dk_hx, dk_hy;
+static int dk_giris, dk_bit, dk_cikis, dk_cbit, dk_son;
+
+static void miso(int v) { if (set_pin) set_pin(dk_miso + 1, v); }
+
+static void dokunmatik(int g, int v) {
+    if (g == dk_cs) { if (v) { dk_bit = 0; dk_giris = 0; dk_cbit = 0; } return; }
+    if (g != dk_sck || pin[dk_cs]) return;
+    if (v && !dk_son) {                                   /* yukselen kenar */
+        dk_giris = (dk_giris << 1) | (pin[dk_mosi] & 1); dk_bit++;
+        if (dk_bit == 8 && (dk_giris & 0x80)) {
+            int k = (dk_giris >> 4) & 7, d = 0;
+            if (k == 5) d = dk_basili ? dk_hx : 0;
+            else if (k == 1) d = dk_basili ? dk_hy : 0;
+            else if (k == 3) d = dk_basili ? 400 : 0;
+            else if (k == 4) d = dk_basili ? 3000 : 4095;
+            /* MicroPython SoftSPI MISO'yu yukselen kenardan sonra okur: veri 9. kenarda baslar */
+            dk_cikis = (d & 0xFFF) << 3; dk_cbit = 16; dk_bit = 0; dk_giris = 0; miso(0);
+        } else if (dk_cbit) {
+            dk_cbit--; miso((dk_cikis >> dk_cbit) & 1);
+        } else miso(0);
+    }
+    dk_son = v;
+}
+
+/* ---- QEMU geri cagrilari ---- */
+static void c_write_pin(int slot, int v) {
+    int g = slot - 1;
+    if (g < 0 || g >= NPIN) return;
+    v = v ? 1 : 0;
+    if (pin[g] == v) return;
+    pin[g] = (uint8_t)v;
+    degisen |= (1ULL << g);
+    if (dk_var && (g == dk_sck || g == dk_cs)) dokunmatik(g, v);
+}
+
+static void c_dir_pin(int slot, int v) {
+    int g = slot - 1;
+    if (g < 0 || g >= NPIN) return;
+    yon[g] = (uint8_t)v;
+    if (v) degisen |= (1ULL << g);       /* cikisa donen pin: seviyesi degismese de bildir */
+}
+
+static uint8_t c_spi(uint8_t bus, uint16_t ev) {
+    if (ev & 0xFF) return 0;             /* CS olayi: kartlar CS'i GPIO ile suruyor */
+    if (bus == 0 && ili_var && pin[ili_cs] == 0) ili(pin[ili_dc], (uint8_t)(ev >> 8));
+    return 0xFF;
+}
+
+static int c_i2c(uint8_t bus, uint8_t adr, uint16_t ev) { return py_i2c ? py_i2c(bus, adr, ev) : 1; }
+static void c_uart(uint8_t u, uint8_t b) {
+    if (u) return;
+    uint32_t y = h_yaz;
+    if (y - h_oku >= HALKA) return;      /* dolu: dus (okuyucu yetismiyor) */
+    halka[y % HALKA] = b; h_yaz = y + 1;
+}
+static void c_rmt(uint8_t c, uint32_t a, uint32_t b) { if (py_rmt) py_rmt(c, a, b); }
+
+/* ---- Python arayuzu ---- */
+void *cm_baslat(void *setpin, void *i2c, void *rmt) {
+    set_pin = (void (*)(int, int))setpin;
+    py_i2c = (int (*)(uint8_t, uint8_t, uint16_t))i2c;
+    py_rmt = (void (*)(uint8_t, uint32_t, uint32_t))rmt;
+    pinmap[0] = NPIN;
+    for (int i = 0; i < NPIN; i++) pinmap[i + 1] = (short)i;
+    geri.write_pin = c_write_pin; geri.dir_pin = c_dir_pin; geri.i2c = c_i2c; geri.spi = c_spi;
+    geri.uart = c_uart; geri.pinmap = pinmap; geri.rmt = c_rmt;
+    return &geri;
+}
+void cm_ili(int cs, int dc) { ili_var = 1; ili_cs = cs; ili_dc = dc; }
+void cm_dokunmatik(int sck, int mosi, int miso_, int cs, int irq) {
+    dk_var = 1; dk_sck = sck; dk_mosi = mosi; dk_miso = miso_; dk_cs = cs; dk_irq = irq;
+}
+void cm_dokun(int hx, int hy, int basili) { dk_hx = hx; dk_hy = hy; dk_basili = basili; }
+uint64_t cm_degisen(void) { uint64_t d = degisen; degisen &= ~d; return d; }
+int cm_pin(int g) { return (g >= 0 && g < NPIN) ? pin[g] : 0; }
+int cm_yon(int g) { return (g >= 0 && g < NPIN) ? yon[g] : 0; }
+uint32_t cm_uart(uint8_t *buf, uint32_t n) {
+    uint32_t i = 0, o = h_oku, y = h_yaz;
+    while (o != y && i < n) buf[i++] = halka[o++ % HALKA];
+    h_oku = o; return i;
+}
+uint8_t *cm_fb(void) { return fb; }
+/* d: [madctl, acik, w, h, x0, y0, x1, y1, bayt]; kirli yoksa x1 = -1. Kirli alan sifirlanir. */
+void cm_ekran(int *d, int hepsi) {
+    int w = gen(), h = yuk();
+    if (hepsi) kirli(0, 0, w - 1, h - 1);
+    int a = kx0, b = ky0, c = kx1, e = ky1;
+    kx0 = ky0 = 1 << 30; kx1 = ky1 = -1;
+    if (a < 0) a = 0;
+    if (b < 0) b = 0;
+    if (c > w - 1) c = w - 1;
+    if (e > h - 1) e = h - 1;
+    d[0] = madctl; d[1] = ili_acik; d[2] = w; d[3] = h; d[4] = a; d[5] = b; d[6] = c; d[7] = e; d[8] = (int)ili_bayt;
+}
+/* Kirli dikdortgeni tek parca olarak kopyala (satir satir). */
+void cm_kopyala(uint8_t *out, int x0_, int y0_, int x1_, int y1_) {
+    int w = gen(), n = (x1_ - x0_ + 1) * 2;
+    for (int y = y0_; y <= y1_; y++) { memcpy(out, fb + (y * w + x0_) * 2, n); out += n; }
+}
+/* Dokunma donusumu icin: kirli alana dokunmadan yon ve boyut. */
+void cm_ekran_bak(int *d) { d[0] = madctl; d[1] = ili_acik; d[2] = gen(); d[3] = yuk(); }

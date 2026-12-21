@@ -53,51 +53,29 @@ class Kart:
         s.a = a; s.tur = TURLER[a.tur]
         s.lib = ctypes.CDLL(a.lib)
         s.lib.qemu_picsimlab_get_internals.restype = ctypes.POINTER(ctypes.c_uint32)
-        s.pin = [0] * NPIN; s.yon = [0] * NPIN
-        s.degisen = set(); s.seri = bytearray(); s.kilit = threading.Lock()
-        s.pin_dinle = {}                    # gpio -> [model.pin]
+        # Sik olaylar (pin, SPI ekran, bit bit dokunmatik, UART) C'de: cydmodel.so
+        s.cm = ctypes.CDLL(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cydmodel.so'))
+        s.cm.cm_baslat.restype = ctypes.c_void_p
+        s.cm.cm_baslat.argtypes = [ctypes.c_void_p] * 3
+        s.cm.cm_degisen.restype = ctypes.c_uint64
+        s.cm.cm_fb.restype = ctypes.POINTER(ctypes.c_uint8)
+        s.seri = bytearray(); s.kilit = threading.Lock()
         s.i2c = {}                          # adres -> model
         s.cihaz = {}                        # id -> model
         s.ekranlar = []; s.istemci = None; s.yaz_kilit = threading.Lock()
-        s.hazir = False; s.giris = {}; s.adc_d = {}; s.geri_say = 0
+        s.hazir = False; s.giris = {}; s.adc_d = {}
+        s.rmt = {}                          # kanal -> [bitler, son zaman]
         s.ic = set(s.tur['ic'])
-        if a.tur == 'cyd':
-            s.ili = M.Ili9341(cs=15, dc=2, bl=21); s.ekranlar.append(s.ili)
-            s.dok = M.Xpt2046(s, sck=25, mosi=32, miso=39, cs=33, irq=36)
-            for g in (25, 33): s.pin_dinle.setdefault(g, []).append(s.dok.pin)
-        else:
-            s.ili = None; s.dok = None
+        s.ili = a.tur == 'cyd'
+        if s.ili:
+            s.cm.cm_ili(15, 2)
+            s.cm.cm_dokunmatik(25, 32, 39, 33, 36)
         if a.tur == 'oled':
             o = M.Ssd1306(0x3C); s.i2c[0x3C] = o; s.ekranlar.append(o)
         s._geri()
 
-    # ---- QEMU geri cagrilari (QEMU is parcacigi) ----
+    # ---- QEMU geri cagrilari: seyrek olanlar (I2C, RMT) Python'da ----
     def _geri(s):
-        s.pinmap = (ctypes.c_short * (NPIN + 1))(NPIN, *range(NPIN))
-        pin, degisen, dinle = s.pin, s.degisen, s.pin_dinle
-        ili = s.ili
-
-        def write_pin(slot, v):
-            g = slot - 1
-            if 0 <= g < NPIN and pin[g] != v:
-                pin[g] = v; degisen.add(g)
-                f = dinle.get(g)
-                if f:
-                    for x in f: x(g, v)
-
-        def dir_pin(slot, v):
-            g = slot - 1
-            if 0 <= g < NPIN:
-                s.yon[g] = v
-                if v: degisen.add(g)        # cikisa donen pin: seviyesi degismese de bildir (LED'ler)
-
-        def spi(bus, ev):
-            if ev & 0xFF:
-                return 0
-            if bus == 0 and ili is not None and pin[15] == 0:
-                ili.bayt(pin[2], ev >> 8)
-            return 0xFF
-
         def i2c(bus, adr, ev):
             m = s.i2c.get(adr)
             if ev <= 2:                     # baslangic (okuma/yazma)
@@ -110,15 +88,25 @@ class Kart:
             if k == 6: return m.oku() & 0xFF
             return 0
 
-        def uart(u, b):
-            if u == 0: s.seri.append(b)
+        def rmt(c, conf, v):
+            # Bir RMT ogesi: sure0 (15 bit) | seviye0 | sure1 | seviye1. WS2812: yuksek sure uzunsa 1.
+            d0 = v & 0x7FFF; l0 = (v >> 15) & 1; d1 = (v >> 16) & 0x7FFF
+            k = s.rmt.setdefault(c, [[], 0])
+            k[0].append(1 if (d0 > d1) == bool(l0) else 0); k[1] = time.time()
 
-        def rmt(c, a, b):
-            pass
+        s._py = (I2C(i2c), RMT(rmt))
+        setpin = ctypes.cast(s.lib.qemu_picsimlab_set_pin, ctypes.c_void_p)
+        g = s.cm.cm_baslat(setpin, ctypes.cast(s._py[0], ctypes.c_void_p), ctypes.cast(s._py[1], ctypes.c_void_p))
+        s.lib.qemu_picsimlab_register_callbacks(ctypes.c_void_p(g))
 
-        s._cb = Geri(W_PIN(write_pin), W_PIN(dir_pin), I2C(i2c), SPI(spi), UART(uart),
-                     ctypes.cast(s.pinmap, ctypes.POINTER(ctypes.c_short)), RMT(rmt))
-        s.lib.qemu_picsimlab_register_callbacks(ctypes.byref(s._cb))
+    def pin_deger(s, g):
+        return s.cm.cm_pin(g)
+
+    def seri_topla(s):
+        b = ctypes.create_string_buffer(65536)
+        n = s.cm.cm_uart(b, 65536)
+        if n: s.seri += b.raw[:n]
+        return n
 
     # ---- girisler ----
     def pin_sur(s, g, v):
@@ -203,49 +191,67 @@ class Kart:
         except OSError:
             s.istemci = None
 
+    def ili_paketi(s, hepsi=False):
+        d = (ctypes.c_int * 9)(); s.cm.cm_ekran(d, 1 if hepsi else 0)
+        w, h, x0, y0, x1, y1 = d[2], d[3], d[4], d[5], d[6], d[7]
+        if x1 < x0 or y1 < y0: return None
+        n = (x1 - x0 + 1) * (y1 - y0 + 1) * 2
+        b = (ctypes.c_uint8 * n)(); s.cm.cm_kopyala(b, x0, y0, x1, y1)
+        return {'t': 'ekran', 'ad': 'ili9341', 'w': w, 'h': h, 'x': x0, 'y': y0,
+                'rw': x1 - x0 + 1, 'rh': y1 - y0 + 1, 'acik': bool(d[1]),
+                'z': base64.b64encode(zlib.compress(bytes(b), 1)).decode()}
+
     def ekran_paketi(s, e, hepsi=False):
-        if isinstance(e, M.Ili9341):
-            w, h = e.boyut(); k = e.kirli
-            if hepsi: k.ekle(0, 0, w - 1, h - 1)
-            if not k.var(): return None
-            x0, y0 = max(0, k.x0), max(0, k.y0); x1, y1 = min(w - 1, k.x1), min(h - 1, k.y1)
-            k.temizle()
-            if x1 < x0 or y1 < y0: return None
-            fb = e.fb; b = bytearray()
-            for y in range(y0, y1 + 1):
-                o = (y * w + x0) * 2; b += fb[o:o + (x1 - x0 + 1) * 2]
-            return {'t': 'ekran', 'ad': 'ili9341', 'w': w, 'h': h, 'x': x0, 'y': y0,
-                    'rw': x1 - x0 + 1, 'rh': y1 - y0 + 1, 'acik': e.acik,
-                    'z': base64.b64encode(zlib.compress(bytes(b), 6)).decode()}
         k = e.kirli
         if not (k.var() or hepsi): return None
         k.temizle()
         return {'t': 'ekran', 'ad': 'ssd1306', 'id': getattr(e, 'id', ''), 'w': e.w, 'h': e.h,
                 'acik': e.acik, 'ters': e.ters, 'z': base64.b64encode(zlib.compress(bytes(e.ram))).decode()}
 
+    def rgb_paketleri(s):
+        """Biten WS2812 aktarimlari (30 ms sessizlik): kanal -> GPIO (RMT_SIG_OUT0 = 87), GRB -> RGB."""
+        out = []
+        for c, k in list(s.rmt.items()):
+            if not k[0] or time.time() - k[1] < 0.03: continue
+            bit = k[0]; k[0] = []
+            bayt = [int(''.join(map(str, bit[i:i + 8])), 2) for i in range(0, len(bit) - 7, 8)]
+            renk = [[bayt[i + 1], bayt[i], bayt[i + 2]] for i in range(0, len(bayt) - 2, 3)]
+            sec = s.lib.qemu_picsimlab_get_internals(2)
+            g = next((x for x in range(34) if sec[x] & 0x1FF == 87 + c), -1)
+            out.append({'t': 'rgb', 'g': g, 'd': renk[:256]})
+        return out
+
     def bildir_dongu(s):
-        son_pwm = {}; son_pin = {}; tur = 0
+        son_pwm = {}; son_pin = {}; tur = 0; son_ekran = 0
         while True:
-            time.sleep(0.125); tur += 1
-            if tur % 4 == 0: s.girisleri_tazele()
-            if s.seri:
+            time.sleep(0.04); tur += 1
+            if tur % 12 == 0: s.girisleri_tazele()
+            if s.seri_topla() or s.seri:
                 b = bytes(s.seri); del s.seri[:len(b)]
                 if b'=== hazir ===' in b or b'>>> ' in b: s.hazir = True
                 s.gonder({'t': 'seri', 'd': b.decode('utf-8', 'replace')})
-            if s.degisen:
-                g = list(s.degisen); s.degisen.clear()
+            m = s.cm.cm_degisen()
+            if m:
                 d = {}
-                for x in g:
-                    if x in s.ic: continue
-                    v = s.pin[x]
+                for x in range(NPIN):
+                    if not (m >> x) & 1 or x in s.ic: continue
+                    v = s.cm.cm_pin(x)
                     if son_pin.get(x) != v: d[str(x)] = v; son_pin[x] = v
                 if d: s.gonder({'t': 'pin', 'd': d})
-            p = s.pwm()
-            if p != son_pwm:
-                s.gonder({'t': 'pwm', 'd': {str(k): v for k, v in p.items()}}); son_pwm = p
-            for e in list(s.ekranlar):
-                m = s.ekran_paketi(e)
-                if m: s.gonder(m)
+            if tur % 3 == 0:
+                p = s.pwm()
+                if p != son_pwm:
+                    s.gonder({'t': 'pwm', 'd': {str(k): v for k, v in p.items()}}); son_pwm = p
+            for r in s.rgb_paketleri(): s.gonder(r)
+            # ekran en cok ~16 kare/sn
+            if time.time() - son_ekran >= 0.06:
+                son_ekran = time.time()
+                if s.ili:
+                    p = s.ili_paketi()
+                    if p: s.gonder(p)
+                for e in list(s.ekranlar):
+                    p = s.ekran_paketi(e)
+                    if p: s.gonder(p)
 
     # ---- kontrol ----
     def komut(s, m):
@@ -253,7 +259,7 @@ class Kart:
         if t == 'seri': s.seri_gonder(m.get('d', '').encode())
         elif t == 'pin': s.pin_sur(int(m['g']), int(m['v']))
         elif t == 'adc': s.adc(int(m['g']), int(m['v']))
-        elif t == 'dokun' and s.dok: s.dok.dokun(float(m['x']), float(m['y']), m.get('bas'), s.ili.yon())
+        elif t == 'dokun' and s.ili: s.dokun(float(m['x']), float(m['y']), m.get('bas'))
         elif t == 'reset':
             s.lib.qemu_system_reset_request(3)
         elif t == 'cihaz':
@@ -275,12 +281,54 @@ class Kart:
         elif t == 'http':
             threading.Thread(target=s.http, args=(m,), daemon=True).start()
         elif t == 'tum_ekran':
+            if s.ili:
+                p = s.ili_paketi(hepsi=True)
+                if p: s.gonder(p)
             for e in s.ekranlar:
                 p = s.ekran_paketi(e, hepsi=True)
                 if p: s.gonder(p)
 
+    def dokun(s, x, y, bas):
+        """x, y: ekranda gorunen goruntude 0..1. CYD surucusunun (cyd.touch + xpt2046.touch) donusumunun
+        tersi: ekran yonu -> dokunma yonu (_DOKUNMA_YON), iki ters cevirme, eksen degisimi, 300..3800."""
+        d = (ctypes.c_int * 9)(); s.cm.cm_ekran_bak(d)
+        yon = {0x40: 0, 0x20: 1, 0x80: 2, 0xE0: 3}.get(d[0] & 0xF7, 0)
+        tr = (0, 3, 2, 1)[yon]
+        if tr == 0: nx, ny = x, y
+        elif tr == 1: ny, nx = x, 1.0 - y
+        elif tr == 2: nx, ny = 1.0 - x, 1.0 - y
+        else: ny, nx = 1.0 - x, y
+        nx, ny = 1.0 - nx, 1.0 - ny
+        hx, hy = int(300 + 3500 * ny), int(300 + 3500 * nx)
+        if bas:
+            if not getattr(s, 'basili', False): s.bas_zaman = time.time()
+            s.basili = True; s.cm.cm_dokun(hx, hy, 1); s.pin_sur(36, 0)
+            return
+        # Tarayici tiklamasi milisaniyelik; emulasyon yavas, kabuk kacirir: en az 0.6 sn basili.
+        kalan = 0.6 - (time.time() - getattr(s, 'bas_zaman', 0))
+        def birak():
+            s.basili = False; s.cm.cm_dokun(hx, hy, 0); s.pin_sur(36, 1)
+        if kalan > 0: threading.Timer(kalan, birak).start()
+        else: birak()
+
+    STATIK = {'/': 'index.html', '/index.html': 'index.html', '/docs.md': 'docs.md', '/docs_en.md': 'docs_en.md'}
+
     def http(s, m):
         import http.client
+        # Emule Wi-Fi ~3 KB/sn tasiyor: 107 KB'lik panel sayfasi 36 sn surerdi. Statik dosyalar kartin
+        # kurulum paketindekiyle ayni (altin goruntu o paketle kuruldu): koşturucu dogrudan verir.
+        ad = s.STATIK.get((m.get('yol') or '/').split('?')[0]) if m.get('m', 'GET') == 'GET' else None
+        if ad and s.a.paket:
+            try:
+                if not hasattr(s, '_paket'): s._paket = json.load(open(s.a.paket)).get('dosyalar') or {}
+                v = s._paket.get(ad)
+                if v is not None:
+                    tip = 'text/html; charset=utf-8' if ad.endswith('.html') else 'text/markdown; charset=utf-8'
+                    s.gonder({'t': 'http', 'n': m.get('n'), 'kod': 200, 'h': {'Content-Type': tip},
+                              'g': base64.b64encode(v.encode()).decode()})
+                    return
+            except Exception:
+                pass
         try:
             c = http.client.HTTPConnection('127.0.0.1', s.a.http_port, timeout=float(m.get('sn', 60)))
             g = base64.b64decode(m['g']) if m.get('g') else None
@@ -300,8 +348,7 @@ class Kart:
         sv = socket.socket(socket.AF_UNIX); sv.bind(yol); sv.listen(1)
         while True:
             c, _ = sv.accept(); s.istemci = c
-            s.gonder({'t': 'merhaba', 'tur': s.a.tur, 'hazir': s.hazir,
-                      'ekran': s.ili and [s.ili.madctl, getattr(s.ili, 'en_x', 0), getattr(s.ili, 'en_y', 0)]})
+            s.gonder({'t': 'merhaba', 'tur': s.a.tur, 'hazir': s.hazir})
             s.komut({'t': 'tum_ekran'})
             tampon = b''
             while True:
@@ -321,17 +368,18 @@ def kur(k, paket, ek_ayar):
     def bekle(isaret, sn):
         t = time.time()
         while time.time() - t < sn:
+            k.seri_topla()
             if isaret in k.seri: return True
-            time.sleep(0.1); k.girisleri_tazele()
+            time.sleep(0.05); k.girisleri_tazele()
         return False
 
     def ham(kod):
-        k.seri.clear(); k.seri_gonder(kod.encode() + b'\x04')
+        k.seri_topla(); k.seri.clear(); k.seri_gonder(kod.encode() + b'\x04')
         if not bekle(b'\x04>', 120): raise RuntimeError('ham REPL cevap vermedi: %r' % bytes(k.seri[-200:]))
         out = bytes(k.seri)
         if b'Traceback' in out: raise RuntimeError(out.decode('utf-8', 'replace')[-400:])
     if not bekle(b'>>> ', 240): raise RuntimeError('REPL gelmedi: %r' % bytes(k.seri[-300:]))
-    time.sleep(1); k.seri.clear(); k.seri_gonder(b'\r\x03\x03\x01')
+    time.sleep(1); k.seri_topla(); k.seri.clear(); k.seri_gonder(b'\r\x03\x03\x01')
     if not bekle(b'raw REPL', 20): raise RuntimeError('ham REPL acilmadi')
     p = json.load(open(paket)) if paket else {'dosyalar': {}, 'ayar': {}}
     dos = dict(p.get('dosyalar') or {})
@@ -347,6 +395,7 @@ def kur(k, paket, ek_ayar):
     for ad, icerik in (p.get('ornekler') or {}).items():
         pass   # ornekler Atolye/panelden gelir; altin goruntu sade kalir
     ham("import os;os.sync() if hasattr(os,'sync') else None;print(os.listdir('/'))")
+    k.seri_topla()
     sys.stderr.write(bytes(k.seri).decode('utf-8', 'replace') + '\n')
     time.sleep(2)
 
@@ -358,6 +407,7 @@ def main():
     ap.add_argument('--wifi', action='store_true'); ap.add_argument('--http-port', type=int, default=18080)
     ap.add_argument('--kur'); ap.add_argument('--bos', action='store_true', help='paketsiz, duz MicroPython')
     ap.add_argument('--ayar', default='{}')
+    ap.add_argument('--paket', help='panelin statik dosyalari icin kurulum paketi (json)')
     a = ap.parse_args()
     k = Kart(a); k.baslat()
     if a.kur or a.bos:

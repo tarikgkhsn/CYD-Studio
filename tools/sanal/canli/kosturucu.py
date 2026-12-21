@@ -124,6 +124,8 @@ class CanliKart:
                '--pids-limit=64', '-v', '%s:/k:ro' % KOD, '-v', '%s:/f' % s.dizin, '-v', '%s/s:/s' % s.dizin,
                IMAJ, 'python3', '/k/kart.py', '--lib', '/opt/lcg/libqemu-xtensa.so', '--flash', '/f/flash.bin',
                '--soket', '/s/kart.sock', '--tur', TUR_KART[s.tur], '--wifi']
+        if s.yazilim == 'cyd' and os.path.exists(os.path.join(KOD, 'paket_%s.json' % s.tur)):
+            arg += ['--paket', '/k/paket_%s.json' % s.tur]
         subprocess.run(arg, check=True, stdout=subprocess.DEVNULL)
         threading.Thread(target=s.oku, daemon=True).start()
 
