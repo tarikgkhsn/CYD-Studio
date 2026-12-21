@@ -160,7 +160,9 @@ class CanliKart:
         s.sok = c
         for i, m in list(s.cihazlar.items()): s.komut(m)        # guc ac sonrasi devre geri
         if not s.akis: s.komut({'t': 'akis', 'ekran': False})
-        tampon = b''; isaret = b'=== hazir ===' if s.yazilim == 'cyd' else b'>>> '; seri = b''
+        tampon = b''; seri = b''
+        # hazir isareti: CYD Studio kendi satirini, duz MicroPython istemini yazar; kendi imajinda uygulama basladi
+        isaret = {'cyd': b'=== hazir ===', 'ozel': b'entry 0x'}.get(s.yazilim, b'>>> ')
         while True:
             try: x = c.recv(1 << 20)
             except OSError: x = b''
@@ -333,11 +335,36 @@ class Kosturucu:
                 s.durum(k, 'hazir' if k.hazir else 'aciliyor')
             elif not m.get('acik'):
                 k.durdur(); s.durum(k, 'kapali')
+        elif t == 'imaj':
+            threading.Thread(target=s.imaj_kur, args=(k, m.get('jeton'), m.get('tur')), daemon=True).start()
         elif t == 'yeniden_kur':
             k.durdur(); shutil.copyfile(ALTIN(k.tur, k.yazilim), os.path.join(k.dizin, 'flash.bin'))
             s.durum(k, 'kuruluyor'); k.ac(); s.durum(k, 'aciliyor', neden='yeniden kuruldu')
         else:
             k.komut({x: v for x, v in m.items() if x != 'o'})
+
+    def imaj_kur(s, k, jeton, tur):
+        """Kullanicinin imaji: birlesik imaj oldugu gibi (4 MB'a 0xFF ile tamamlanir); uygulama imaji duz
+        MicroPython altin goruntusunun onyukleyici + bolum tablosuyla 0x10000'e. Kart soguk acilir."""
+        try:
+            s.durum(k, 'kuruluyor', neden='imaj')
+            b = http('GET', '/api/sanal/kosturucu/imaj/' + jeton, sn=60)
+            if tur in ('birlesik', 'birlesik1000'):
+                f = bytearray(b'\xff' * 4 * 1024 * 1024); o = 0x1000 if tur == 'birlesik1000' else 0
+                f[o:o + len(b)] = b[:len(f) - o]
+            else:
+                taban = ALTIN('c3' if k.tur == 'c3' else 'devkit', 'bos')
+                with open(taban, 'rb') as x: f = bytearray(x.read())
+                if 0x10000 + len(b) > len(f): raise ValueError('uygulama imaji cok buyuk')
+                f[0x10000:0x10000 + len(b)] = b
+            k.durdur()
+            with open(os.path.join(k.dizin, 'flash.bin'), 'wb') as x: x.write(f)
+            k.yazilim = 'ozel'; k.kuyruk = b''
+            k.ac(); s.durum(k, 'aciliyor', neden='imaj')
+            log('kullanici imaji kuruldu', k.tur, tur, len(b) // 1024, 'KB')
+        except Exception as e:
+            log('imaj kurulamadi', e)
+            s.durum(k, 'coktu', neden='İmaj kurulamadı: %s' % e)
 
     def bekci(s):
         while True:
