@@ -395,7 +395,7 @@ class Kosturucu:
                        '--network', 'none', '--read-only', '--tmpfs', '/tmp:size=1g,exec', '--memory=2g', '--cpus=2', '--pids-limit=512',
                        '--cpu-shares=512', '--cap-drop=ALL', '--security-opt', 'no-new-privileges', '-e', 'HOME=/tmp',
                        '-e', 'ARDUINO_DIRECTORIES_DOWNLOADS=/tmp/staging',
-                       '-v', '%s/sketch:/k:ro' % dz, '-v', '%s/cikti:/cikti' % dz, DERLE_IMAJ,
+                       '-v', '%s/sketch:/k' % dz, '-v', '%s/cikti:/cikti' % dz, DERLE_IMAJ,   # cizim klasoru gecici; arduino-cli bazen icine build/ acar
                        'timeout', '240', 'arduino-cli', 'compile', '--fqbn', s.FQBN.get(k.tur, s.FQBN['devkit']),
                        '--build-path', '/tmp/yapi', '--output-dir', '/cikti', '/k/sketch']
                 p = subprocess.Popen(arg, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
