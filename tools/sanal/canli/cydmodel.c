@@ -176,6 +176,36 @@ static void dht_pin(int g, int v) {
     }
 }
 
+/* ---- HC-SR04 (ultrasonik): TRIG'in dusen kenarindan ~200 us sonra ECHO, mesafe * 58 us yuksek ---- */
+static volatile int hc_trig = -1, hc_echo = -1, hc_us = 1740;
+static volatile int hc_istek;
+static pthread_t hc_thr; static int hc_thr_var;
+static pthread_mutex_t hc_mx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t hc_cv = PTHREAD_COND_INITIALIZER;
+static void *hc_dongu(void *a) {
+    (void)a;
+    for (;;) {
+        pthread_mutex_lock(&hc_mx);
+        while (!hc_istek) pthread_cond_wait(&hc_cv, &hc_mx);
+        hc_istek = 0;
+        pthread_mutex_unlock(&hc_mx);
+        void (*sp)(int, int) = set_pin_hizli ? set_pin_hizli : set_pin;
+        int e = hc_echo + 1; long long t = simdi_ns();
+        if (e <= 0) continue;
+        bekle_us(&t, 200); sp(e, 1); bekle_us(&t, hc_us); sp(e, 0);
+    }
+    return 0;
+}
+void cm_hcsr04(int trig, int echo, int cm) {
+    /* +110 us: emule kart darbenin basini ~110 us gec goruyor (olculdu: 30 cm -> 27-29.8 cm) */
+    hc_trig = trig; hc_echo = echo; hc_us = cm * 58 + 110;
+    if (!hc_thr_var) { hc_thr_var = 1; pthread_create(&hc_thr, 0, hc_dongu, 0); }
+}
+void cm_hcsr04_sil(void) { hc_trig = hc_echo = -1; }
+static void hc_pin(int g, int v) {
+    if (g == hc_trig && !v) { pthread_mutex_lock(&hc_mx); hc_istek = 1; pthread_cond_signal(&hc_cv); pthread_mutex_unlock(&hc_mx); }
+}
+
 /* ---- QEMU geri cagrilari ---- */
 static void c_write_pin(int slot, int v) {
     int g = slot - 1;
@@ -186,6 +216,7 @@ static void c_write_pin(int slot, int v) {
     degisen |= (1ULL << g);
     if (dk_var && (g == dk_sck || g == dk_cs)) dokunmatik(g, v);
     if (dht_n) dht_pin(g, v);
+    if (hc_trig >= 0) hc_pin(g, v);
 }
 
 static void c_dir_pin(int slot, int v) {

@@ -311,3 +311,219 @@ class Aht20:
 
 
 I2C_TURLER = {'ssd1306': Ssd1306, 'bmp280': Bmp280, 'aht20': Aht20}
+
+
+# ---------------------------------------------------------------- 21 Ara: katalog modelleri
+class _I2cKayit:
+    """Kayit tabanli I2C aygitlari icin taban: ilk yazilan bayt adres, sonra ardisik okuma/yazma."""
+    def __init__(s, adres):
+        s.adres = adres; s.reg = bytearray(256); s.ptr = 0; s.ilk = True
+
+    def baslat(s):
+        s.ilk = True
+
+    def yaz(s, b):
+        if s.ilk:
+            s.ptr = b; s.ilk = False
+        else:
+            s.yazildi(s.ptr, b); s.ptr = (s.ptr + 1) & 255
+        return 0
+
+    def yazildi(s, r, b):
+        s.reg[r] = b
+
+    def oku(s):
+        v = s.reg[s.ptr]; s.ptr = (s.ptr + 1) & 255
+        return v
+
+
+def _crc8(d, poly=0x31, ilk=0xFF):
+    c = ilk
+    for x in d:
+        c ^= x
+        for _ in range(8):
+            c = ((c << 1) ^ poly) & 255 if c & 0x80 else (c << 1) & 255
+    return c
+
+
+class Sht31:
+    """SHT31: 0x2400 (tek olcum) komutu, 6 bayt: T (2+crc), H (2+crc)."""
+    ad = 'sht31'
+
+    def __init__(s, adres=0x44, sicaklik=24.0, nem=45.0):
+        s.adres = adres; s.sicaklik = sicaklik; s.nem = nem; s.cevap = b''; s.i = 0; s.komut = []
+
+    def ayarla(s, d):
+        s.sicaklik = float(d.get('sicaklik', s.sicaklik)); s.nem = float(d.get('nem', s.nem))
+
+    def baslat(s):
+        s.i = 0; s.komut = []
+
+    def yaz(s, b):
+        s.komut.append(b)
+        if len(s.komut) == 2:
+            t = int(max(0, min(65535, (s.sicaklik + 45) * 65535 / 175)))
+            h = int(max(0, min(65535, s.nem * 65535 / 100)))
+            tb, hb = bytes([t >> 8, t & 255]), bytes([h >> 8, h & 255])
+            s.cevap = tb + bytes([_crc8(tb)]) + hb + bytes([_crc8(hb)])
+        return 0
+
+    def oku(s):
+        v = s.cevap[s.i] if s.i < len(s.cevap) else 0
+        s.i += 1
+        return v
+
+
+class Bh1750:
+    """BH1750: komut yaz (0x10 surekli yuksek cozunurluk vb.), 2 bayt oku: lux * 1.2."""
+    ad = 'bh1750'
+
+    def __init__(s, adres=0x23, lux=300.0):
+        s.adres = adres; s.lux = lux; s.i = 0
+
+    def ayarla(s, d):
+        s.lux = float(d.get('lux', s.lux))
+
+    def baslat(s):
+        s.i = 0
+
+    def yaz(s, b):
+        return 0
+
+    def oku(s):
+        v = int(max(0, min(65535, s.lux * 1.2)))
+        b = (v >> 8) if s.i == 0 else (v & 255)
+        s.i += 1
+        return b & 255
+
+
+class Mpu6050(_I2cKayit):
+    """MPU6050: WHO_AM_I (0x75) = 0x68, ivme 0x3B.., sicaklik 0x41, jiroskop 0x43.. (+-2 g: 16384/g)."""
+    ad = 'mpu6050'
+
+    def __init__(s, adres=0x68, ax=0.0, ay=0.0, az=1.0):
+        _I2cKayit.__init__(s, adres); s.reg[0x75] = 0x68; s.reg[0x6B] = 0x40
+        s.d = {'ax': ax, 'ay': ay, 'az': az}; s.hesapla()
+
+    def ayarla(s, d):
+        for k in ('ax', 'ay', 'az'):
+            if k in d: s.d[k] = float(d[k])
+        s.hesapla()
+
+    def hesapla(s):
+        import struct
+        a = [int(max(-32768, min(32767, s.d[k] * 16384))) for k in ('ax', 'ay', 'az')]
+        t = int((24.0 - 36.53) * 340)
+        s.reg[0x3B:0x49] = struct.pack('>hhhhhhh', a[0], a[1], a[2], t, 0, 0, 0)
+
+    def yazildi(s, r, b):
+        if r not in range(0x3B, 0x49) and r != 0x75: s.reg[r] = b
+
+
+class Ds3231(_I2cKayit):
+    """DS3231: 0x00-0x06 BCD saat (sunucunun yerel saati, Turkiye UTC+3), 0x11-0x12 sicaklik."""
+    ad = 'ds3231'
+
+    def __init__(s, adres=0x68):
+        _I2cKayit.__init__(s, adres); s.fark = 0
+
+    def baslat(s):
+        s.ilk = True
+        import time
+        t = time.gmtime(time.time() + 3 * 3600 + s.fark)
+        bcd = lambda v: ((v // 10) << 4) | (v % 10)
+        s.reg[0:7] = bytes([bcd(t[5]), bcd(t[4]), bcd(t[3]), bcd(t[6] + 1), bcd(t[2]), bcd(t[1]), bcd(t[0] % 100)])
+        s.reg[0x11] = 24; s.reg[0x12] = 0
+
+    def yazildi(s, r, b):
+        if r <= 6:   # saati kurmak: fark olarak tut
+            import time, calendar
+            s.reg[r] = b
+            dc = lambda v: (v >> 4) * 10 + (v & 15)
+            try:
+                t = calendar.timegm((2000 + dc(s.reg[6]), dc(s.reg[5] & 0x1F), dc(s.reg[4]), dc(s.reg[2] & 0x3F), dc(s.reg[1]), dc(s.reg[0] & 0x7F), 0, 0, 0))
+                s.fark = t - (time.time() + 3 * 3600)
+            except Exception:
+                pass
+        else:
+            s.reg[r] = b
+
+
+class Pcf8574:
+    """PCF8574: yazilan bayt cikislar; okuma = cikis & giris (dis dunyadan 0'a cekilenler). Degisince durum."""
+    ad = 'pcf8574'
+
+    def __init__(s, adres=0x20, giris=255):
+        s.adres = adres; s.cikis = 255; s.giris = giris; s.surum = 0
+
+    def ayarla(s, d):
+        s.giris = int(d.get('giris', s.giris)) & 255; s.surum += 1
+
+    def baslat(s):
+        pass
+
+    def yaz(s, b):
+        if b != s.cikis: s.cikis = b; s.surum += 1
+        return 0
+
+    def oku(s):
+        return s.cikis & s.giris
+
+    def durum(s):
+        return {'cikis': s.cikis & s.giris}
+
+
+class Lcd1602:
+    """PCF8574 sirtlikli HD44780 (I2C 0x27): bit duzeni P0=RS P1=RW P2=E P3=isik P4-7=D4-7, 4 bit kip.
+    E'nin dusen kenarinda yarim bayt alinir; iki yarim = komut ya da karakter. 16x2 metin + isik."""
+    ad = 'lcd1602'
+
+    def __init__(s, adres=0x27):
+        s.adres = adres; s.son = 0; s.yarim = None; s.ram = bytearray(b' ' * 80)
+        s.adr = 0; s.isik = False; s.surum = 0; s.dort = False; s.artis = 1; s.acik = True
+
+    def baslat(s):
+        pass
+
+    def yaz(s, b):
+        isik = bool(b & 8)
+        if isik != s.isik: s.isik = isik; s.surum += 1
+        if (s.son & 4) and not (b & 4):           # E dustu: veri al
+            n = b >> 4
+            if not s.dort:
+                # acilis: 8 bit kipte 0x3/0x2 yarim baytlar; 0x2 gelince 4 bit kip
+                if n == 2: s.dort = True; s.yarim = None
+            elif s.yarim is None:
+                s.yarim = n
+            else:
+                s.bayt((s.yarim << 4) | n, bool(b & 1)); s.yarim = None
+        s.son = b
+        return 0
+
+    def bayt(s, v, rs):
+        if rs:
+            if 0 <= s.adr < 80: s.ram[s.adr] = v
+            s.adr = (s.adr + s.artis) % 80; s.surum += 1
+        elif v == 0x01:
+            s.ram[:] = b' ' * 80; s.adr = 0; s.surum += 1
+        elif v & 0x80:
+            s.adr = v & 0x7F
+        elif v & 0x40:
+            pass                                  # CGRAM (ozel karakter): gosterilmez
+        elif v & 0x08:
+            s.acik = bool(v & 4); s.surum += 1
+        elif v & 0x04:
+            s.artis = 1 if v & 2 else -1
+        elif v == 0x02:
+            s.adr = 0
+
+    def oku(s):
+        return 0
+
+    def durum(s):
+        if not s.acik: return {'satir': ['', ''], 'isik': s.isik}
+        c = lambda b: ''.join(chr(x) if 32 <= x < 127 else ' ' for x in b)
+        return {'satir': [c(s.ram[0:16]), c(s.ram[0x40:0x50])], 'isik': s.isik}
+
+
+I2C_TURLER.update({'sht31': Sht31, 'bh1750': Bh1750, 'mpu6050': Mpu6050, 'ds3231': Ds3231, 'pcf8574': Pcf8574, 'lcd1602': Lcd1602})

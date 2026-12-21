@@ -345,6 +345,10 @@ class Kart:
                 if p != son_pwm:
                     s.gonder({'t': 'pwm', 'd': {str(k): v for k, v in p.items()}}); son_pwm = p
             for r in s.rgb_paketleri(): s.gonder(r)
+            if tur % 5 == 0:                           # 200 ms: durum bildiren I2C aygitlari
+                for cid, o in list(s.cihaz.items()):
+                    if hasattr(o, 'durum') and getattr(o, '_son', None) != o.surum:
+                        o._son = o.surum; s.gonder({'t': 'cihaz_durum', 'id': cid, 'd': o.durum()})
             # ekran en cok ~16 kare/sn
             if s.akis and time.time() - son_ekran >= 0.06:
                 son_ekran = time.time()
@@ -364,6 +368,11 @@ class Kart:
         elif t == 'dokun' and s.ili: s.dokun(float(m['x']), float(m['y']), m.get('bas'))
         elif t == 'reset':
             s.guc_dongusu('en')
+        elif t == 'cihaz' and m.get('tur') == 'hcsr04':
+            d = m.get('d') or {}
+            s.cihaz[m['id']] = ('hcsr04', int(m['trig']))
+            s.cm.cm_hcsr04(int(m['trig']), int(m['echo']), int(float(d.get('mesafe', 30))))
+            s.hc = (int(m['trig']), int(m['echo']))
         elif t == 'cihaz' and m.get('tur') == 'dht22':
             d = m.get('d') or {}; g = int(m['g'])
             s.cihaz[m['id']] = ('dht22', g)
@@ -378,13 +387,15 @@ class Kart:
                 if isinstance(o, M.Ssd1306): s.ekranlar.append(o)
         elif t == 'cihaz_sil':
             o = s.cihaz.pop(m.get('id'), None)
-            if isinstance(o, tuple): s.cm.cm_dht_sil(o[1])
+            if isinstance(o, tuple) and o[0] == 'hcsr04': s.cm.cm_hcsr04_sil()
+            elif isinstance(o, tuple): s.cm.cm_dht_sil(o[1])
             elif o:
                 if s.i2c.get(o.adres) is o: s.i2c.pop(o.adres)
                 if o in s.ekranlar: s.ekranlar.remove(o)
         elif t == 'cihaz_ayar':
             o = s.cihaz.get(m.get('id')); d = m.get('d') or {}
-            if isinstance(o, tuple): s.cm.cm_dht(o[1], int(float(d.get('nem', 45)) * 10), int(float(d.get('sicaklik', 24)) * 10))
+            if isinstance(o, tuple) and o[0] == 'hcsr04': s.cm.cm_hcsr04(s.hc[0], s.hc[1], int(float(d.get('mesafe', 30))))
+            elif isinstance(o, tuple): s.cm.cm_dht(o[1], int(float(d.get('nem', 45)) * 10), int(float(d.get('sicaklik', 24)) * 10))
             elif o and hasattr(o, 'ayarla'): o.ayarla(d)
         elif t == 'http':
             threading.Thread(target=s.http, args=(m,), daemon=True).start()
