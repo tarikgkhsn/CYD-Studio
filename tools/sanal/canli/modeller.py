@@ -111,8 +111,18 @@ class Xpt2046:
         nx, ny = 1.0 - nx, 1.0 - ny            # ters_x, ters_y
         rx, ry = ny, nx                        # eksen degisimi
         s.hx = int(300 + 3500 * rx); s.hy = int(300 + 3500 * ry)
-        s.basili = bool(bas)
-        s.k.pin_sur(s.irq, 0 if bas else 1)
+        import time, threading
+        if bas:
+            if not s.basili: s.bas_zaman = time.time()
+            s.basili = True; s.k.pin_sur(s.irq, 0)
+            return
+        # Tarayicidaki tiklama milisaniyelik; emulasyon gercek karttan ~5 kat yavas, kabuk bu kadar
+        # kisa basisi kacirir. Parmak gibi en az 0.6 sn basili tut.
+        kalan = 0.6 - (time.time() - getattr(s, 'bas_zaman', 0))
+        def birak():
+            s.basili = False; s.k.pin_sur(s.irq, 1)
+        if kalan > 0: threading.Timer(kalan, birak).start()
+        else: birak()
 
     def pin(s, g, v):
         if g == s.cs:
