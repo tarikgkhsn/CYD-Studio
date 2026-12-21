@@ -20,7 +20,7 @@ KLASOR = os.environ.get('KLASOR', '/opt/cyd-runner')
 URL = os.environ.get('CYD_URL', 'https://cyd.nuvaka.com')
 ANAHTAR = os.environ.get('CYD_SANAL_KOSTURUCU_ANAHTAR', '')
 IMAJ = os.environ.get('CANLI_IMAJ', 'cyd-lcg:1')
-DERLE_IMAJ = os.environ.get('DERLE_IMAJ', 'cyd-derle-arduino:1')
+DERLE_IMAJ = os.environ.get('DERLE_IMAJ', 'cyd-derle-arduino:2')
 HAVUZ = {}
 for p in os.environ.get('CANLI_HAVUZ', 'cyd/cyd:2,cyd/bos:1,oled/cyd:1,devkit/bos:1,c3/bos:1').split(','):
     if ':' in p:
