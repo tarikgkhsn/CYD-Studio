@@ -44,6 +44,7 @@ DEFAULTS = {
     # around 11 dBm cuts that noticeably at some cost in range.
     'txpower': None,
     'cpu_freq': 240,        # MHz. 80 belirgin akim tasarrufu saglar.
+    'internetsiz': False,   # agda internet yok (NTP/DNS sinamasi baglantiyi koparmasin)
     'wifi_pm': False,       # modem power save - ortalama akimi dusurur
     # Zayif beslemede son care: brownout korumasini kapatir. RISK: gerilim
     # gercekten cokerse temiz reset yerine flash bozulabilir.

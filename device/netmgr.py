@@ -305,7 +305,11 @@ def bekci():
         _koptu_ms[0] = 0
         _ntp_tamam[0] = False
     # Bagli gorunuyor: saat yoksa 30 sn'de bir NTP dene. Ust uste 3 hata =
-    # trafik akmiyor; baglantiyi sokup yeniden kur.
+    # trafik akmiyor; baglantiyi sokup yeniden kur. 'internetsiz' agda
+    # (izole IoT agi, sanal kart) NTP/DNS hic calismaz: orada bu sinama
+    # baglantiyi bosuna koparir, yapilmaz.
+    if cfg.get('internetsiz'):
+        return
     if not _ntp_tamam[0] and time.ticks_diff(now, _son_ntp[0]) > 30000:
         _son_ntp[0] = now
         if saat_ayarla(cfg, sessiz=True):
