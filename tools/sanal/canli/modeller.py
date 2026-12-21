@@ -140,9 +140,11 @@ class Xpt2046:
                 elif kanal == 3: d = 400 if s.basili else 0         # Z1
                 elif kanal == 4: d = 3000 if s.basili else 4095     # Z2
                 else: d = 0
+                # 16 bit: mesgul (0) + 12 bit veri + 3 sifir. MicroPython SoftSPI MISO'yu yukselen
+                # kenardan sonra okur: komutun 8. kenarinda veri yok, ilk bit 9. kenarda.
                 s.cikis = (d & 0xFFF) << 3; s.cbit = 16; s.bit = 0; s.giris = 0
-            # MISO bir sonraki okuma icin
-            if s.cbit:
+                s.k.pin_sur(s.miso, 0)
+            elif s.cbit:
                 s.cbit -= 1
                 s.k.pin_sur(s.miso, (s.cikis >> s.cbit) & 1)
             else:
