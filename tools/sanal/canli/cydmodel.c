@@ -246,6 +246,10 @@ void cm_ekran(int *d, int hepsi) {
     if (hepsi) kirli(0, 0, w - 1, h - 1);
     int a = kx0, b = ky0, c = kx1, e = ky1;
     kx0 = ky0 = 1 << 30; kx1 = ky1 = -1;
+    /* Kirli alan yalniz RAMWR baslarken isaretleniyor: bir dolgu bu gonderimin ortasina denk gelirse
+       gonderimden sonra yazilan kisim hic gitmiyordu (ekranda yarim kalan cizimler). Suren yazimin
+       penceresini bir sonraki gonderim icin yeniden isaretle. */
+    if (yaz) kirli(x0, y0, x1, y1);
     if (a < 0) a = 0;
     if (b < 0) b = 0;
     if (c > w - 1) c = w - 1;

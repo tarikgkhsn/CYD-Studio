@@ -258,7 +258,9 @@ class Kart:
             if t.startswith('rst:'):
                 kod = t[4:].split()[0] if len(t) > 4 else '?'
                 s.asama_kur('rom')
-                if kod != '0x1': s.olay('reset', s.RESET.get(kod, kod) + ' | ' + t)
+                if time.time() - getattr(s, 'istenen_reset', 0) < 10:
+                    s.istenen_reset = 0; s.gonder({'t': 'asama', 'd': 'rom', 'neden': 'en'})   # bilerek: olay degil
+                elif kod != '0x1': s.olay('reset', s.RESET.get(kod, kod) + ' | ' + t)
             elif t.startswith('MicroPython v'): s.asama_kur('micropython')
             elif t.startswith('=== CYD Studio ==='): s.asama_kur('cyd')
             elif t.startswith('[ag]') and 'baglandi' in t: s.asama_kur('wifi')
@@ -349,6 +351,7 @@ class Kart:
         elif t == 'adc': s.adc(int(m['g']), int(m['v']))
         elif t == 'dokun' and s.ili: s.dokun(float(m['x']), float(m['y']), m.get('bas'))
         elif t == 'reset':
+            s.istenen_reset = time.time()        # QEMU reseti kartta 'bekci (TG0WDT)' gorunur: kullanicinin EN'i
             s.lib.qemu_system_reset_request(3)
         elif t == 'cihaz' and m.get('tur') == 'dht22':
             d = m.get('d') or {}; g = int(m['g'])

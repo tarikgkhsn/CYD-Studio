@@ -301,6 +301,12 @@ class Kosturucu:
                     s.durum(k, 'bitti', neden='sure doldu'); k.kapat()
                 elif not k.oturum and not k.hazir and time.time() - k.olusma > 600:
                     log('hazir olamadi, atiliyor', k.id); k.kapat()
+            # Kod guncellendiyse (yayinla.sh) bosta bekleyen eski kartlari sessizce yenile; oturumdakilere dokunma
+            try: kod = max(os.path.getmtime(os.path.join(KOD, f)) for f in ('kart.py', 'modeller.py', 'cydmodel.so'))
+            except OSError: kod = 0
+            for k in list(s.kartlar):
+                if not k.oturum and not k.bitti and k.olusma < kod:
+                    log('eski kodlu bos kart yenileniyor', k.id); k.kapat()
             s.doldur(); s.kapasite()
 
     def calis(s):
