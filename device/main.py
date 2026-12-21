@@ -127,6 +127,8 @@ def _bilgi_tazele(srv, mgr, settings, ip, mode):
                         cyd.bilgi(s)
             except Exception as e:
                 print('bilgi ekrani:', e)
+                if 'OLED' in str(e):     # ekransiz kart: bilgi ekrani dongusunu birak
+                    srv.bosta = asil
         if asil is not None:
             asil()
     srv.bosta = bosta

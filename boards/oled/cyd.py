@@ -260,6 +260,7 @@ def _oled_bul():
 
 
 EKRANI_KULLANAN = set()   # ekrani acmis projeler (main._bilgi_tazele)
+_oled_yok = False         # ekransiz kart (or. DevKit): bulunamadiysa her 10 sn'de yeniden aranmaz
 
 
 def display(rotation=None, bgr=None):
@@ -271,8 +272,12 @@ def display(rotation=None, bgr=None):
     if j:                      # bilgi ekrani bu proje calisirken cizmesin
         EKRANI_KULLANAN.add(j)
     if _display is None:
+        global _oled_yok
+        if _oled_yok:          # bir kez bulunamadi: resetlenene kadar yeniden tarama (pahali, ozellikle SoftI2C)
+            raise OSError('OLED yok')
         i2c, adres, pins = _oled_bul()
         if i2c is None:
+            _oled_yok = True
             raise OSError('OLED bulunamadi. Denenen pinler: %s' %
                           (I2C_ADAYLAR,))
         _i2c = i2c
