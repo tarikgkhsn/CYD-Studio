@@ -435,6 +435,8 @@ class Kart:
         elif t == 'cihaz' and m.get('tur') == 'dht22':
             d = m.get('d') or {}; g = int(m['g'])
             s.cihaz[m['id']] = ('dht22', g)
+            z = os.environ.get('DHT_ZAMAN')
+            if z: s.cm.cm_dht_zaman(*[int(x) for x in z.split(',')])
             s.cm.cm_dht(g, int(float(d.get('nem', 45)) * 10), int(float(d.get('sicaklik', 24)) * 10))
         elif t == 'cihaz':
             sinif = M.I2C_TURLER.get(m.get('tur'))

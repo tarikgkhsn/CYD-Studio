@@ -20,6 +20,7 @@ KLASOR = os.environ.get('KLASOR', '/opt/cyd-runner')
 URL = os.environ.get('CYD_URL', 'https://cyd.nuvaka.com')
 ANAHTAR = os.environ.get('CYD_SANAL_KOSTURUCU_ANAHTAR', '')
 IMAJ = os.environ.get('CANLI_IMAJ', 'cyd-lcg:1')
+DERLE_IMAJ = os.environ.get('DERLE_IMAJ', 'cyd-derle-arduino:1')
 HAVUZ = {}
 for p in os.environ.get('CANLI_HAVUZ', 'cyd/cyd:2,cyd/bos:1,oled/cyd:1,devkit/bos:1,c3/bos:1').split(','):
     if ':' in p:
@@ -244,7 +245,7 @@ class CanliKart:
 
 class Kosturucu:
     def __init__(s):
-        s.kartlar = []; s.kilit = threading.Lock(); s.ws = None
+        s.kartlar = []; s.kilit = threading.Lock(); s.ws = None; s.derle_sira = threading.Lock()
         os.makedirs(KART_DIZIN, exist_ok=True)
         # onceki calismadan kalanlar
         x = subprocess.run(['docker', 'ps', '-aq', '--filter', 'name=^cl-'], capture_output=True, text=True).stdout.split()
@@ -335,6 +336,8 @@ class Kosturucu:
                 s.durum(k, 'hazir' if k.hazir else 'aciliyor')
             elif not m.get('acik'):
                 k.durdur(); s.durum(k, 'kapali')
+        elif t == 'derle':
+            threading.Thread(target=s.derle, args=(k, m.get('dil'), m.get('kod') or ''), daemon=True).start()
         elif t == 'imaj':
             threading.Thread(target=s.imaj_kur, args=(k, m.get('jeton'), m.get('tur')), daemon=True).start()
         elif t == 'yeniden_kur':
@@ -348,7 +351,13 @@ class Kosturucu:
         MicroPython altin goruntusunun onyukleyici + bolum tablosuyla 0x10000'e. Kart soguk acilir."""
         try:
             s.durum(k, 'kuruluyor', neden='imaj')
-            b = http('GET', '/api/sanal/kosturucu/imaj/' + jeton, sn=60)
+            s.imaj_bayt(k, http('GET', '/api/sanal/kosturucu/imaj/' + jeton, sn=60), tur)
+        except Exception as e:
+            log('imaj kurulamadi', e)
+            s.durum(k, 'coktu', neden='İmaj kurulamadı: %s' % e)
+
+    def imaj_bayt(s, k, b, tur):
+        if True:
             if tur in ('birlesik', 'birlesik1000'):
                 f = bytearray(b'\xff' * 4 * 1024 * 1024); o = 0x1000 if tur == 'birlesik1000' else 0
                 f[o:o + len(b)] = b[:len(f) - o]
@@ -362,9 +371,48 @@ class Kosturucu:
             k.yazilim = 'ozel'; k.kuyruk = b''
             k.ac(); s.durum(k, 'aciliyor', neden='imaj')
             log('kullanici imaji kuruldu', k.tur, tur, len(b) // 1024, 'KB')
-        except Exception as e:
-            log('imaj kurulamadi', e)
-            s.durum(k, 'coktu', neden='İmaj kurulamadı: %s' % e)
+
+    # ---- derleme: Arduino C++ (tek seferlik, agsiz kapsayici) ----
+    FQBN = {'cyd': 'esp32:esp32:esp32', 'oled': 'esp32:esp32:esp32', 'devkit': 'esp32:esp32:esp32',
+            'c3': 'esp32:esp32:esp32c3:CDCOnBoot=default'}
+
+    def derle(s, k, dil, kod):
+        o = k.oturum
+        def bildir(**d): s.gonder(dict({'o': o, 't': 'derle'}, **d))
+        if dil != 'arduino':
+            return bildir(d='bitti', ok=False, satir='Bu dil henüz yok: %s' % dil)
+        with s.derle_sira:                       # ayni anda tek derleme (2 cekirdek, 2 GB)
+            dz = os.path.join(KLASOR, 'derle', uuid.uuid4().hex[:12])
+            try:
+                os.makedirs(os.path.join(dz, 'sketch', 'sketch')); os.makedirs(os.path.join(dz, 'cikti'))
+                os.chmod(dz, 0o777); [os.chmod(os.path.join(dz, x), 0o777) for x in ('sketch', 'cikti')]
+                with open(os.path.join(dz, 'sketch', 'sketch', 'sketch.ino'), 'w') as f: f.write(kod)
+                bildir(d='basladi')
+                t0 = time.time()
+                arg = ['docker', 'run', '--rm', '--name', 'dr-' + uuid.uuid4().hex[:10], '--user', '%d:%d' % (os.getuid(), os.getgid()),
+                       '--network', 'none', '--read-only', '--tmpfs', '/tmp:size=1g,exec', '--memory=2g', '--cpus=2', '--pids-limit=512',
+                       '--cpu-shares=512', '--cap-drop=ALL', '--security-opt', 'no-new-privileges', '-e', 'HOME=/tmp',
+                       '-v', '%s/sketch:/k:ro' % dz, '-v', '%s/cikti:/cikti' % dz, DERLE_IMAJ,
+                       'timeout', '240', 'arduino-cli', 'compile', '--fqbn', s.FQBN.get(k.tur, s.FQBN['devkit']),
+                       '--build-path', '/tmp/yapi', '--output-dir', '/cikti', '/k/sketch']
+                p = subprocess.Popen(arg, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                son = []
+                for satir in p.stdout:
+                    satir = satir.rstrip()
+                    son = (son + [satir])[-40:]
+                    bildir(d='log', satir=satir[:400])
+                p.wait()
+                bin_ = os.path.join(dz, 'cikti', 'sketch.ino.merged.bin')
+                if p.returncode != 0 or not os.path.exists(bin_):
+                    return bildir(d='bitti', ok=False, satir='Derleme başarısız (%s)' % ('süre doldu' if p.returncode == 124 else 'kod %s' % p.returncode))
+                with open(bin_, 'rb') as f: b = f.read()
+                bildir(d='bitti', ok=True, sure=round(time.time() - t0), boyut=len(b))
+                s.durum(k, 'kuruluyor', neden='derleme')
+                s.imaj_bayt(k, b, 'birlesik')
+            except Exception as e:
+                log('derleme', e); bildir(d='bitti', ok=False, satir='Derleme hatası: %s' % e)
+            finally:
+                shutil.rmtree(dz, ignore_errors=True)
 
     def bekci(s):
         while True:
