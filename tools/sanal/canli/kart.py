@@ -349,7 +349,7 @@ class Kart:
             # Cerceve bozulabilir (kart mesgulken stdin tamponu tasar, bayt duser): cevap gelmez ya da kart
             # "usb kopru hatasi" (base64/JSON bozuk) der. Yarim satiri kapatip, tekrari guvenli istekte 2 kez daha dene.
             yol = (m.get('yol') or '/').split('?')[0]
-            guvenli = m.get('m', 'GET') == 'GET' or yol in ('/api/save', '/api/stop', '/api/settings')
+            guvenli = not yol.startswith('/api/eval')       # kullanicinin kodu iki kez kosmasin
             for deneme in range(3):
                 try:
                     kod, h, g = s._http_kopru(m)
