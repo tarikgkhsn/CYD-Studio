@@ -373,8 +373,10 @@ class Kosturucu:
             log('kullanici imaji kuruldu', k.tur, tur, len(b) // 1024, 'KB')
 
     # ---- derleme: Arduino C++ (tek seferlik, agsiz kapsayici) ----
-    FQBN = {'cyd': 'esp32:esp32:esp32', 'oled': 'esp32:esp32:esp32', 'devkit': 'esp32:esp32:esp32',
-            'c3': 'esp32:esp32:esp32c3:CDCOnBoot=default'}
+    # FlashMode=dio: Arduino cekirdegi varsayilan QIO'da flash'i acarken emule flash QIE bitini kuramiyor ve
+    # acilista assert patliyor (olculdu); DIO gercek kartlarda da calisir.
+    FQBN = {'cyd': 'esp32:esp32:esp32:FlashMode=dio', 'oled': 'esp32:esp32:esp32:FlashMode=dio',
+            'devkit': 'esp32:esp32:esp32:FlashMode=dio', 'c3': 'esp32:esp32:esp32c3:CDCOnBoot=default,FlashMode=dio'}
 
     def derle(s, k, dil, kod):
         o = k.oturum
@@ -392,6 +394,7 @@ class Kosturucu:
                 arg = ['docker', 'run', '--rm', '--name', 'dr-' + uuid.uuid4().hex[:10], '--user', '%d:%d' % (os.getuid(), os.getgid()),
                        '--network', 'none', '--read-only', '--tmpfs', '/tmp:size=1g,exec', '--memory=2g', '--cpus=2', '--pids-limit=512',
                        '--cpu-shares=512', '--cap-drop=ALL', '--security-opt', 'no-new-privileges', '-e', 'HOME=/tmp',
+                       '-e', 'ARDUINO_DIRECTORIES_DOWNLOADS=/tmp/staging',
                        '-v', '%s/sketch:/k:ro' % dz, '-v', '%s/cikti:/cikti' % dz, DERLE_IMAJ,
                        'timeout', '240', 'arduino-cli', 'compile', '--fqbn', s.FQBN.get(k.tur, s.FQBN['devkit']),
                        '--build-path', '/tmp/yapi', '--output-dir', '/cikti', '/k/sketch']
