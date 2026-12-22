@@ -233,7 +233,27 @@ class Ekran:
 
 # ------------------------------------------------------------------ ekran
 def _oled_bul():
-    """Aday pin ciftlerini deneyip OLED'i bulur. (i2c, adres, pinler)."""
+    """Aday pin ciftlerini deneyip OLED'i bulur. (i2c, adres, pinler).
+
+    Bos pinlerde ESP-IDF her denemede 'E i2c: clear bus error' basiyordu (ekransiz
+    C3'te acilista 11 satir). Bulunamadigini zaten biz soyluyoruz: yalniz arama
+    boyunca sistem gunlugu susar."""
+    try:
+        import esp
+        esp.osdebug(0, 0)                  # 0: ESP_LOG_NONE
+    except Exception:
+        esp = None
+    try:
+        return _oled_ara()
+    finally:
+        if esp:
+            try:
+                esp.osdebug(None)          # acilis varsayilanina (yalniz hatalar) doner
+            except Exception:
+                pass
+
+
+def _oled_ara():
     try:
         r = Pin(OLED_RESET, Pin.OUT)      # cogu kartta OLED reset hatti
         r.value(0)
