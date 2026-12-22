@@ -6,8 +6,10 @@ Sitedeki sihirbaz bunu indirir, firmware'i esptool-js ile yazar, dosyalari
 ham REPL'den gonderir. Dosyalar tek pakette: karttaki index.html sitede ayri
 bir sayfa gibi acilmasin.
 
-    python tools/kurulum_paketi.py [site_kok]
+    python tools/kurulum_paketi.py [site_kok] [--kart cyd,oled]
         site_kok varsayilan: ../nuvaka/cyd-site/site
+        --kart: yalniz bu kartlarin paketi yenilenir (digerleri sitedeki
+        surumunde kalir; ornegin gercek kartta denenmemis bir firmware)
 """
 import hashlib
 import json
@@ -18,7 +20,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DEV = os.path.join(ROOT, 'device')
-SITE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
+_ARG = [a for a in sys.argv[1:] if not a.startswith('--')]
+SECILI = None
+if '--kart' in sys.argv:
+    SECILI = sys.argv[sys.argv.index('--kart') + 1].split(',')
+    _ARG.remove(sys.argv[sys.argv.index('--kart') + 1])
+SITE = _ARG[0] if _ARG else os.path.join(
     ROOT, '..', 'nuvaka', 'cyd-site', 'site')
 
 # kart: (firmware dosyasi, yazma adresi, cip, kart klasoru)
@@ -132,8 +139,14 @@ def arsivle(kart, p, site_fw):
 def main():
     hedef = os.path.join(SITE, 'assets', 'kurulum')
     os.makedirs(hedef, exist_ok=True)
-    ozet = {}
+    try:
+        with open(os.path.join(hedef, 'surumler.json')) as f:
+            ozet = json.load(f)
+    except (OSError, ValueError):
+        ozet = {}
     for kart in KARTLAR:
+        if SECILI and kart not in SECILI:
+            continue
         p = paket(kart)
         # sitedeki firmware dosyasi paketteki ile ayni olmali
         site_fw = os.path.join(SITE, 'assets', KARTLAR[kart][0])
