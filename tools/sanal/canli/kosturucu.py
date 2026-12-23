@@ -27,6 +27,7 @@ for p in os.environ.get('CANLI_HAVUZ', 'cyd/cyd:2,cyd/bos:1,oled/cyd:1,devkit/cy
     if ':' in p:
         k, n = p.split(':'); HAVUZ[k.strip()] = int(n)
 EN_COK = int(os.environ.get('CANLI_EN_COK', '10'))
+AD = os.environ.get('KOSTURUCU_AD') or socket.gethostname()   # makine adi: sunucu birden cok makineyi bununla ayirir
 SURE = int(os.environ.get('CANLI_SURE', '1800'))
 KART_DIZIN = os.path.join(KLASOR, 'canli_kartlar')
 KOD = os.path.join(KLASOR, 'canli')
@@ -478,7 +479,7 @@ class Kosturucu:
         while True:
             adres = sunucular.simdiki(); ws = None
             try:
-                ws = WS(adres.replace('https://', 'wss://').replace('http://', 'ws://') + '/api/sanal/kosturucu/ws', {'Authorization': 'Bearer ' + ANAHTAR})
+                ws = WS(adres.replace('https://', 'wss://').replace('http://', 'ws://') + '/api/sanal/kosturucu/ws', {'Authorization': 'Bearer ' + ANAHTAR, 'X-Kosturucu-Ad': AD})
                 s.ws = ws; bekle = 2; hata = 0; s.kopus = 0
                 log('sunucuya baglandi', adres); s.kapasite()
                 while True:
