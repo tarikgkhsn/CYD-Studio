@@ -7,7 +7,7 @@ yavas taklit ediyor; anlik goruntu mumkun degil), havuz bunu kullaniciya
 gostermez.
 
 Ortam degiskenleri (/etc/cyd-runner/env):
-  CYD_URL                 https://cyd.nuvaka.com
+  CYD_URL                 site adresleri, virgulle, tercih sirasiyla (sunucular.py)
   CYD_SANAL_KOSTURUCU_ANAHTAR   sunucudakiyle ayni anahtar
   HAVUZ                   hazir bekleyecek kartlar, ornek "cyd:10"
   EN_COK                  ayni anda en cok kart (hazir + calisan), ornek 40
@@ -19,12 +19,11 @@ import subprocess
 import threading
 import time
 import urllib.error
-import urllib.request
 import uuid
 
+import sunucular
 from kopru import SanalKart
 
-URL = os.environ.get('CYD_URL', 'https://cyd.nuvaka.com').rstrip('/')
 ANAHTAR = os.environ['CYD_SANAL_KOSTURUCU_ANAHTAR']
 HAVUZ = {k: int(n) for k, n in (x.split(':') for x in os.environ.get('HAVUZ', 'cyd:10').split(','))}
 EN_COK = int(os.environ.get('EN_COK', '40'))
@@ -116,12 +115,16 @@ def _kart_ac(tur):
 
 
 def istek(yontem, yol, govde=None, sn=40):
-    r = urllib.request.Request(URL + yol, method=yontem, data=None if govde is None else json.dumps(govde).encode(),
-                               headers={'Authorization': 'Bearer ' + ANAHTAR, 'Content-Type': 'application/json',
-                                        'User-Agent': 'cyd-sanal-kosturucu/1'})
-    with urllib.request.urlopen(r, timeout=sn) as c:
-        b = c.read()
-        return c.status, (json.loads(b) if b else None)
+    d, b = sunucular.istek(yontem, yol, None if govde is None else json.dumps(govde).encode(),
+                           {'Authorization': 'Bearer ' + ANAHTAR, 'Content-Type': 'application/json',
+                            'User-Agent': 'cyd-sanal-kosturucu/1'}, sn)
+    return d, (json.loads(b) if b else None)
+
+
+def ilke_donus():
+    while True:
+        if sunucular.ilk_mi(): time.sleep(10); continue
+        if sunucular.ilki_bekle(): gunluk('ilk site dondu'); sunucular.ilke_don()
 
 
 def is_calistir(k, j):
@@ -243,6 +246,7 @@ def temizle():
 
 if __name__ == '__main__':
     temizle()
-    gunluk('koşturucu başladı: havuz', HAVUZ, 'en çok', EN_COK, '->', URL)
+    gunluk('koşturucu başladı: havuz', HAVUZ, 'en çok', EN_COK, '->', ' '.join(sunucular.ADRESLER))
     threading.Thread(target=havuzu_doldur, daemon=True).start()
+    threading.Thread(target=ilke_donus, daemon=True).start()
     is_dongusu()

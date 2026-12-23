@@ -13,11 +13,12 @@ Sunucudan:  {"t":"ac","o":ID,"kart":"cyd","yazilim":"cyd"}  {"t":"kapat","o":ID}
 Sunucuya:   {"o":ID, ...kart.py olayi}  {"o":ID,"t":"durum","d":"aciliyor|hazir|kapali|bitti","neden":..}
             {"t":"kapasite","hazir":{"cyd/cyd":2},"calisan":3,"en_cok":10}
 """
-import base64, gzip, json, os, shutil, socket, ssl, struct, subprocess, sys, threading, time, urllib.request, uuid
+import base64, gzip, json, os, shutil, socket, ssl, struct, subprocess, sys, threading, time, uuid
 from urllib.parse import urlparse
 
 KLASOR = os.environ.get('KLASOR', '/opt/cyd-runner')
-URL = os.environ.get('CYD_URL', 'https://cyd.nuvaka.com')
+sys.path.insert(0, KLASOR)
+import sunucular                     # CYD_URL: virgulle birden cok site, tercih sirasiyla
 ANAHTAR = os.environ.get('CYD_SANAL_KOSTURUCU_ANAHTAR', '')
 IMAJ = os.environ.get('CANLI_IMAJ', 'cyd-lcg:2')
 DERLE_IMAJ = os.environ.get('DERLE_IMAJ', 'cyd-derle-arduino:2')
@@ -43,10 +44,10 @@ class WS:
     def __init__(s, url, basliklar):
         u = urlparse(url); s.kilit = threading.Lock()
         port = u.port or (443 if u.scheme == 'wss' else 80)
-        ham = socket.create_connection((u.hostname, port), timeout=30)
+        ham = socket.create_connection((u.hostname, port), timeout=8)
         if u.scheme == 'wss':
             ham = ssl.create_default_context().wrap_socket(ham, server_hostname=u.hostname)
-        s.s = ham
+        ham.settimeout(8); s.s = ham
         k = base64.b64encode(os.urandom(16)).decode()
         istek = ['GET %s HTTP/1.1' % (u.path or '/'), 'Host: %s' % u.hostname, 'Upgrade: websocket',
                  'Connection: Upgrade', 'Sec-WebSocket-Key: ' + k, 'Sec-WebSocket-Version: 13',
@@ -60,7 +61,16 @@ class WS:
         bas, s.artik = cevap.split(b'\r\n\r\n', 1)
         if b' 101 ' not in bas.split(b'\r\n')[0]:
             raise OSError('WebSocket reddedildi: %s' % bas.split(b'\r\n')[0].decode('latin1'))
-        s.s.settimeout(None)
+        # Sunucu ses vermeden kaybolabilir (makine ya da ag gitti): 5 sn'de bir ping, 15 sn hicbir sey gelmezse kopmus say.
+        # Cevabi yolun ucundaki arka uc verir; aradaki site ayakta olup sahibi olmusse de anlasilir.
+        s.s.settimeout(15); s.acik = True
+        threading.Thread(target=s._yokla, daemon=True).start()
+
+    def _yokla(s):
+        while s.acik:
+            time.sleep(5)
+            try: s.gonder(b'', 9)
+            except Exception: s.kapat(); return
 
     def _oku(s, n):
         while len(s.artik) < n:
@@ -97,6 +107,9 @@ class WS:
             if b0 & 0x80: return parca.decode('utf-8', 'replace')
 
     def kapat(s):
+        s.acik = False
+        try: s.s.shutdown(socket.SHUT_RDWR)      # okuyan is parcacigi hemen uyansin
+        except OSError: pass
         try: s.s.close()
         except OSError: pass
 
@@ -108,11 +121,8 @@ def _maskele(v, m):
 
 
 def http(yontem, yol, govde=None, sn=60):
-    r = urllib.request.Request(URL + yol, data=govde, method=yontem,
-                               headers={'Authorization': 'Bearer ' + ANAHTAR, 'User-Agent': 'cyd-kosturucu/1',
-                                        'Content-Type': 'application/gzip'})
-    with urllib.request.urlopen(r, timeout=sn) as c:
-        return c.read()
+    return sunucular.istek(yontem, yol, govde, {'Authorization': 'Bearer ' + ANAHTAR, 'User-Agent': 'cyd-kosturucu/1',
+                                               'Content-Type': 'application/gzip'}, sn)[1]
 
 
 def flash_indir(jeton):
@@ -463,21 +473,36 @@ class Kosturucu:
     def calis(s):
         s.doldur()
         threading.Thread(target=s.bekci, daemon=True).start()
-        u = URL.replace('https://', 'wss://').replace('http://', 'ws://') + '/api/sanal/kosturucu/ws'
-        bekle = 2
+        threading.Thread(target=s.ilke_donus, daemon=True).start()
+        bekle = 2; hata = 0
         while True:
+            adres = sunucular.simdiki(); ws = None
             try:
-                s.ws = WS(u, {'Authorization': 'Bearer ' + ANAHTAR}); bekle = 2; s.kopus = 0
-                log('sunucuya baglandi'); s.kapasite()
+                ws = WS(adres.replace('https://', 'wss://').replace('http://', 'ws://') + '/api/sanal/kosturucu/ws', {'Authorization': 'Bearer ' + ANAHTAR})
+                s.ws = ws; bekle = 2; hata = 0; s.kopus = 0
+                log('sunucuya baglandi', adres); s.kapasite()
                 while True:
                     s.mesaj(json.loads(s.ws.al()))
             except Exception as e:
                 log('sunucu baglantisi:', e)
+            if ws: ws.kapat()
+            else:                              # baglanilamadi: siradaki siteyi beklemeden dene
+                hata += 1; sunucular.sonraki(adres)
             s.ws = None
             # Baglanti kopunca oturumlar bitmez: sunucu (yayinda yeniden baslar) donunce kapasite raporuyla
             # geri sahiplenir. 10 dk donmezse bekci kapatir.
             if not getattr(s, 'kopus', 0): s.kopus = time.time()
+            if not ws and hata % len(sunucular.ADRESLER): continue
             time.sleep(bekle); bekle = min(bekle * 2, 30)
+
+    def ilke_donus(s):
+        """Yedek siteye gecildiyse, ilk site saglam kaldiginda ve kullanilan kart yokken geri don."""
+        while True:
+            if sunucular.ilk_mi(): time.sleep(10); continue
+            sunucular.ilki_bekle()
+            if any(k.oturum for k in list(s.kartlar)): continue
+            sunucular.ilke_don(); log('ilk site dondu'); ws = s.ws
+            if ws: ws.kapat()
 
 
 if __name__ == '__main__':

@@ -12,5 +12,6 @@ SO=${1:-cydmodel.so}
 DOSYALAR="kart.py modeller.py kosturucu.py cydmodel.c"
 [ -f "$SO" ] && DOSYALAR="$DOSYALAR $SO"
 for f in $DOSYALAR; do scp -q -P $PORT "$f" "$HEDEF:$KLASOR/.$(basename $f).yeni"; done
-ssh -p $PORT $HEDEF "cd $KLASOR && for f in $(for f in $DOSYALAR; do printf '%s ' $(basename $f); done); do mv -f .\$f.yeni \$f; done && ls -la --time-style=+%H:%M:%S cydmodel.so kart.py"
+scp -q -P $PORT ../sunucular.py "$HEDEF:/opt/cyd-runner/.sunucular.yeni"
+ssh -p $PORT $HEDEF "mv -f /opt/cyd-runner/.sunucular.yeni /opt/cyd-runner/sunucular.py; cd $KLASOR && for f in $(for f in $DOSYALAR; do printf '%s ' $(basename $f); done); do mv -f .\$f.yeni \$f; done && ls -la --time-style=+%H:%M:%S cydmodel.so kart.py"
 if [ "$2" = "--kosturucu" ]; then ssh -p $PORT $HEDEF 'sudo systemctl restart cyd-canli'; echo "kosturucu yeniden basladi (acik kartlar kapandi)"; fi
