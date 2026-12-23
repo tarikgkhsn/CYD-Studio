@@ -3,7 +3,7 @@
 # Kabugun Atolye uygulamasi bunu yalniz o ekran acilinca yukler (gomulu;
 # kod flash'ta, RAM yemez). HTTPS istegi sertifika DOGRULAMALI: asagidaki
 # kok sertifikalar (Google Trust Services R1/R4, Let's Encrypt ISRG X1/X2)
-# firmware'de. Site Cloudflare arkasinda; kok degisirse buraya eklenir.
+# firmware'de. Kok degisirse kokler.py guncellenir.
 # Olculdu (15 Ara 2026): el sikisma ~1,6 sn, istek sirasinda ~8 KB dahili
 # DRAM, sonra geri birakilir. Saat dogru olmali (netmgr NTP ile ayarlar).
 import json

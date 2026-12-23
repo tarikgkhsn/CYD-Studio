@@ -1,6 +1,6 @@
 # bulut.py - Cihazlarim / uzaktan kontrol (cyd.nuvaka.com).
 #
-# Kart, wss://cyd.nuvaka.com/mqtt adresine (443, Cloudflare arkasi) TEK bir
+# Kart, wss://cyd.nuvaka.com/mqtt adresine (443) TEK bir
 # TLS baglantisi acar ve bunun icinden MQTT konusur. Sunucuda yeni port yok,
 # sunucunun IP'si gorunmez; sertifika kokleri kokler.py'de (dogrulamali).
 #
@@ -27,6 +27,9 @@ import socket
 
 SUNUCU = 'cyd.nuvaka.com'
 SURUM = 1
+# Ana ad yanit vermezse sirayla denenir: DNS'in dusen siteyi listeden
+# cikarmasini beklemeden otekine gecilir (sertifika dort adi da kapsar).
+YEDEKLER = ('tr.' + SUNUCU, 'pl.' + SUNUCU, 'ca.' + SUNUCU)
 
 
 def _ayar():
@@ -198,7 +201,7 @@ class _Tunel:
 
 
 class Bulut:
-    CANLI = 50          # sn: MQTT keepalive (Cloudflare 100 sn bos baglantiyi keser)
+    CANLI = 50          # sn: MQTT keepalive (aradaki vekiller bos baglantiyi keser)
 
     def __init__(self, mgr):
         S = _ayar()
@@ -227,7 +230,10 @@ class Bulut:
         # ilk deneme acilistan 3 sn sonra: panel once ayaga kalksin
         self._sonraki = time.ticks_add(time.ticks_ms(), 3000)
         self.bitti = False
+        self._bagli_zaman = 0
         self._bekle = 5000
+        self._hata = 0                # ust uste basarisiz deneme / kopma
+        self._ping = 0                # cevabi beklenen PINGREQ'in zamani
         self._son_gelen = 0
         self._son_giden = 0
         self._son_durum = ''
@@ -399,10 +405,20 @@ class Bulut:
             self._kop(e)
             return False
 
+    def _adres(self):
+        """Siradaki sunucu. Kopunca ilk deneme yine ana ada: DNS en yakin
+        siteyi verir. O da olmazsa siteler adlariyla, sonra basa.
+        Kendi sunucusunu yazan (bulut_ws) hep yalniz onu dener."""
+        if self.sunucu != SUNUCU or not self.tls:
+            return self.sunucu
+        i = max(self._hata - 1, 0) % (len(YEDEKLER) + 1)
+        return YEDEKLER[i - 1] if i else SUNUCU
+
     def _baglan(self):
-        self._yaz('baglaniyor: %s' % self.sunucu)
+        adres = self._adres()
+        self._yaz('baglaniyor: %s' % adres)
         if self.tls:
-            self.s = _baglan_tls(self.sunucu)
+            self.s = _baglan_tls(adres)
             self.s.setblocking(False)
         else:
             s = socket.socket()
@@ -437,7 +453,8 @@ class Bulut:
             self._kapat()
             raise
         self._son_gelen = time.ticks_ms()
-        self._bekle = 5000
+        self._bagli_zaman = self._son_gelen
+        self._ping = 0
         self._son_durum = ''
         self._yaz('bagli')
         try:
@@ -461,10 +478,22 @@ class Bulut:
         gc.collect()
 
     def _kop(self, e):
+        simdi = time.ticks_ms()
+        # Bir dakikadan uzun suren baglanti saglam sayilir: bekleme basa doner.
+        # Hemen kopan baglanti hata sayilir ki kart ayni siteye asilmasin.
+        if self.s is not None and time.ticks_diff(simdi, self._bagli_zaman) > 60000:
+            self._bekle = 5000
+            self._hata = 0
         self._kapat()
-        self._sonraki = time.ticks_add(time.ticks_ms(), self._bekle)
-        self._yaz('koptu (%s), %d sn sonra yeniden' % (e, self._bekle // 1000))
-        self._bekle = min(self._bekle * 2, 300000)
+        self._hata += 1
+        # Her site bir kez denenene kadar kisa beklenir, sonra ikiye katlanir
+        # (en cok 5 dk). Rastgele pay: sunucu donunce kartlar ayni anda gelmesin.
+        import os
+        sure = self._bekle + os.urandom(1)[0] * self._bekle // 1024
+        self._sonraki = time.ticks_add(simdi, sure)
+        self._yaz('koptu (%s), %d sn sonra yeniden' % (e, sure // 1000))
+        if self._hata > len(YEDEKLER) + 1:
+            self._bekle = min(self._bekle * 2, 300000)
 
     def _mqtt_cozu(self):
         m = self._mq
@@ -829,6 +858,7 @@ class Bulut:
                     raise OSError('baglanti kapandi')
                 self._al.extend(mv[:n])
                 self._son_gelen = simdi
+                self._ping = 0
                 if len(self._al) > 20000:
                     raise OSError('tampon tasti')
             if len(self._al) > 512:
@@ -851,6 +881,11 @@ class Bulut:
                 return
             if time.ticks_diff(simdi, self._son_giden) > self.CANLI * 1000 - 5000:
                 self._ws_gonder(b'\xc0\x00')          # PINGREQ
+                self._ping = simdi or 1
+            # Sunucu PINGREQ'e hemen cevap verir; 20 sn ses yoksa hat olu
+            # (makine kapandi: soket kendiliginden kapanmaz).
+            if self._ping and time.ticks_diff(simdi, self._ping) > 20000:
+                raise OSError('sunucu cevap vermiyor')
             if time.ticks_diff(simdi, self._son_gelen) > self.CANLI * 2500:
                 raise OSError('sunucudan ses yok')
             if self._log_bitis:

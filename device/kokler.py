@@ -1,6 +1,6 @@
 # kokler.py - cyd.nuvaka.com icin guvenilen kok sertifikalar (gomulu; flash'ta
-# durur, RAM yemez). Site Cloudflare arkasinda: Google Trust Services R1/R4 ve
-# Let's Encrypt ISRG X1/X2. Kok degisirse yalniz burasi guncellenir.
+# durur, RAM yemez). Sertifika Let's Encrypt'ten (ISRG X1/X2);
+# Google Trust Services R1/R4, Cloudflare'a geri donus icin duruyor. Kok degisirse yalniz burasi guncellenir.
 # Kullananlar: atolye.py (Atolye istemcisi), bulut.py (uzaktan kontrol).
 KOKLER = """-----BEGIN CERTIFICATE-----
 MIIFVzCCAz+gAwIBAgINAgPlk28xsBNJiGuiFzANBgkqhkiG9w0BAQwFADBHMQsw

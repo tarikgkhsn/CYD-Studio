@@ -22,7 +22,7 @@ Dosyalar:
 | `qrepl.py` · `calistir2.sh` | REPL'e TCP'den komut (`@bekle N`, `@ctrlc`) |
 | `proje_dene.sh` | Projeyi aç → yükle → çalıştır → log + sanal donanım → durdur |
 | `deneme_ekran.py` | Örnek proje |
-| `havuz.py` · `kopru.py` | Toplu deneme (`/api/sanal/isler`): tr2'de `cyd-sanal.service` |
+| `havuz.py` · `kopru.py` | Toplu deneme (`/api/sanal/isler`): iki kosturucu makinesinde `cyd-sanal.service` |
 | `altin_hazirla.sh` | Hazır kartların açıldığı `altin.bin` |
 | `cyd-qemu-esp.patch` · `Dockerfile.kucuk` | Yamalı QEMU ve çalışma imajı `cyd-qemu-kucuk:2` |
 
@@ -54,7 +54,7 @@ Toplu is API'sinden (havuz.py) farki: firmware'e dokunulmaz, kart pin duzeyinde 
 - `kart.py`: kapsayici icinde bir kart. Modeller (`modeller.py`): ILI9341 (SPI, CS=GPIO15, DC=GPIO2),
   XPT2046 (yazilim SPI, bit bit), SSD1306 / BMP280 / AHT20 (I2C). Durum ~8 Hz toplu olarak unix
   soketine; kontrol ayni soketten (satir satir JSON, dosyanin basinda). `--kur paket.json` altin goruntu.
-- `kosturucu.py`: tr2'de `cyd-canli.service`. Hazir kart havuzu (`CANLI_HAVUZ`), sunucuya tek WebSocket
+- `kosturucu.py`: iki makinede (tr2 ana, tr yedek) `cyd-canli.service`; biri olurse yeni kart otekinde acilir. Hazir kart havuzu (`CANLI_HAVUZ`), sunucuya tek WebSocket
   (`/api/sanal/kosturucu/ws`), oturum basina kart; guc kes/ac, yeniden kur, panel vekili (`hostfwd`).
 - Imaj `cyd-lcg:2` (ubuntu 24.04 + calisma kutuphaneleri + /opt/lcg). Altin goruntuler
   `/opt/cyd-runner/altin/<kart>_<yazilim>.bin`; CYD Studio olanlar gercek kurulum paketiyle hazirlanir.
@@ -114,4 +114,4 @@ karta ozgu degerler olmali (yoksa kart AP kipine duser, panel bekcisi projeyi ba
     C3:                  {"cpu_freq": 160, "wifi": false, "panel_bekci_sn": 90}   (emule C3'te Wi-Fi yok)
 
 Ayni paketler `/opt/cyd-runner/canli/paket_<kart>.json` olarak panelin statik dosyalari icin de kullanilir.
-Yerine koyarken yanina kopyala + `mv`; sonra `yayinla.sh ... --kosturucu` (havuz yeni goruntuden dolar).
+IKI makinede de yerine koy (yanina kopyala + `mv`); sonra `yayinla.sh ... --kosturucu` (havuz yeni goruntuden dolar).
