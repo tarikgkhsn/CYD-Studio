@@ -289,7 +289,7 @@ class Job:
         self._win = time.ticks_ms()
         self._count = 0
         self._dropped = 0
-        _rt._durdu_uyudu.discard(name)
+        _rt._durdu_uyudu.pop(name, None)
 
     # -- the project's own print() lands here
     def log(self, *args, **kwargs):
@@ -342,7 +342,7 @@ class Job:
         self.finished_ms = time.ticks_ms()
         self.code = None
         try:
-            cyd._unregister_stop()
+            _rt._unregister_stop()
         except Exception:
             pass
         # Projenin yukledigi moduller onunla gider; sistem modulleri kalir (proje
@@ -388,9 +388,9 @@ class Job:
 
     # -- thread body
     def _run(self):
-        import cyd
         self.thread = _tid()
-        cyd._register_stop(lambda: self.stop_flag, self.name)
+        _rt._register_stop(lambda: self.stop_flag, self.name)
+        _rt._zaman_kur()
         # Projenin import ettigi moduller sys.modules'te KALIYORDU: olculdu,
         # bme280 import eden proje bitince 6 KB geri gelmiyor (ESP8266'da
         # 24 -> 18 KB). Ustelik moduldeki bir duzeltme yeniden calistirinca
@@ -443,6 +443,7 @@ class Job:
         import runtime
         task = asyncio.current_task()
         runtime._gorev_kaydet(task, self.name, lambda: self.stop_flag)
+        runtime._zaman_kur()
         onceki = set(sys.modules)
         try:
             g = self._globals()

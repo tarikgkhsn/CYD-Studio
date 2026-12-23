@@ -1,0 +1,212 @@
+diff --git a/accel/tcg/tcg-accel-ops-rr.c b/accel/tcg/tcg-accel-ops-rr.c
+index 8ebadf8..111d5c6 100644
+--- a/accel/tcg/tcg-accel-ops-rr.c
++++ b/accel/tcg/tcg-accel-ops-rr.c
+@@ -62,6 +62,13 @@ void rr_kick_vcpu_thread(CPUState *unused)
+ static QEMUTimer *rr_kick_vcpu_timer;
+ static CPUState *rr_current_cpu;
+ 
++int64_t cyd_kick_ns(void)
++{
++    static int64_t ns;
++    if (!ns) { const char *e = getenv("CYD_KICK_US"); ns = (e ? atoll(e) : 1000) * 1000; if (ns < 20000) { ns = 20000; } }
++    return ns;
++}
++
+ static inline int64_t rr_next_kick_time(void)
+ {
+     return qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + TCG_KICK_PERIOD;
+diff --git a/accel/tcg/tcg-accel-ops-rr.h b/accel/tcg/tcg-accel-ops-rr.h
+index 2a76a29..c1a2150 100644
+--- a/accel/tcg/tcg-accel-ops-rr.h
++++ b/accel/tcg/tcg-accel-ops-rr.h
+@@ -10,7 +10,8 @@
+ #ifndef TCG_ACCEL_OPS_RR_H
+ #define TCG_ACCEL_OPS_RR_H
+ 
+-#define TCG_KICK_PERIOD (NANOSECONDS_PER_SECOND / 10)
++int64_t cyd_kick_ns(void);
++#define TCG_KICK_PERIOD cyd_kick_ns()
+ 
+ /* Kick all RR vCPUs. */
+ void rr_kick_vcpu_thread(CPUState *unused);
+diff --git a/hw/misc/esp32_dport.c b/hw/misc/esp32_dport.c
+index 1bb2435..88fc512 100644
+--- a/hw/misc/esp32_dport.c
++++ b/hw/misc/esp32_dport.c
+@@ -245,59 +245,79 @@ static void esp32_cache_data_sync(Esp32CacheRegionState* crs)
+     bool decrypt = (flash_enc != NULL && esp32_flash_decryption_enabled(flash_enc));
+ 
+     uint8_t* cache_data = (uint8_t*) memory_region_get_ram_ptr(&crs->mem);
++    g_autofree uint32_t* page = g_malloc(ESP32_CACHE_PAGE_SIZE);
+     for (int i = 0; i < ESP32_CACHE_PAGES_PER_REGION; ++i) {
+-        uint32_t* cache_page = (uint32_t*) (cache_data + i * ESP32_CACHE_PAGE_SIZE);
++        uint8_t* cache_page = cache_data + i * ESP32_CACHE_PAGE_SIZE;
+         uint32_t mmu_entry = crs->mmu_table[i];
+         if (!(mmu_entry & ESP32_CACHE_MMU_ENTRY_CHANGED)) {
+             continue;
+         }
+         mmu_entry &= MMU_ENTRY_MASK;
+         if (mmu_entry & ESP32_CACHE_MMU_INVALID_VAL) {
+-            uint32_t fill_val = crs->illegal_access_retval;
+             for (int word = 0; word < ESP32_CACHE_PAGE_SIZE / sizeof(uint32_t); ++word) {
+-                cache_page[word] = fill_val;
++                page[word] = crs->illegal_access_retval;
+             }
+         } else {
+             uint32_t phys_addr = mmu_entry * ESP32_CACHE_PAGE_SIZE;
+-            blk_pread(crs->cache->dport->flash_blk, phys_addr, ESP32_CACHE_PAGE_SIZE, cache_page, 0);
++            blk_pread(crs->cache->dport->flash_blk, phys_addr, ESP32_CACHE_PAGE_SIZE, page, 0);
+             if (decrypt) {
+-                esp32_flash_decrypt_inplace(flash_enc, phys_addr, cache_page, ESP32_CACHE_PAGE_SIZE/4);
++                esp32_flash_decrypt_inplace(flash_enc, phys_addr, page, ESP32_CACHE_PAGE_SIZE/4);
+             }
+         }
+         crs->mmu_table[i] &= ~ESP32_CACHE_MMU_ENTRY_CHANGED;
++        /* Only a page whose bytes changed needs its translated code thrown away. */
++        if (memcmp(cache_page, page, ESP32_CACHE_PAGE_SIZE) != 0) {
++            memcpy(cache_page, page, ESP32_CACHE_PAGE_SIZE);
++            memory_region_flush_rom_device(&crs->mem, i * ESP32_CACHE_PAGE_SIZE, ESP32_CACHE_PAGE_SIZE);
++        }
+     }
+-    memory_region_flush_rom_device(&crs->mem, 0, ESP32_CACHE_REGION_SIZE);
+ }
+ 
+ static void esp32_cache_invalidate_all_entries(Esp32CacheRegionState* crs)
+ {
+     for (int i = 0; i < ESP32_CACHE_PAGES_PER_REGION; ++i) {
+-        crs->mmu_table[i] |= ESP32_CACHE_MMU_ENTRY_CHANGED;
++        /* A page mapped to nothing holds the fill value, whatever is in flash. */
++        if (!(crs->mmu_table[i] & ESP32_CACHE_MMU_INVALID_VAL)) {
++            crs->mmu_table[i] |= ESP32_CACHE_MMU_ENTRY_CHANGED;
++        }
+     }
+ }
+ 
+ static void esp32_cache_state_update(Esp32CacheState* cs)
+ {
++    /*
++     * CYD Studio: ESP-IDF turns the caches off and on around every flash
++     * operation. Unmapping the regions each time rebuilt the whole address
++     * space (most of the CPU time during boot) and let the other core fall
++     * into the illegal access trap (spurious "Cache error" panics). The
++     * regions are mapped on first use and then stay; only the contents are
++     * synchronised when the cache comes back, exactly as before.
++     */
+     bool cache_enabled = FIELD_EX32(cs->cache_ctrl_reg, DPORT_PRO_CACHE_CTRL, CACHE_ENA) != 0;
+ 
+     bool drom0_enabled = cache_enabled &&
+         FIELD_EX32(cs->cache_ctrl1_reg, DPORT_PRO_CACHE_CTRL1, MASK_DROM0) == 0;
+-    if (!cs->drom0.mem.enabled && drom0_enabled) {
++    if (!cs->drom0_on && drom0_enabled) {
+         esp32_cache_data_sync(&cs->drom0);
++        memory_region_set_enabled(&cs->drom0.mem, true);
+     }
+-    memory_region_set_enabled(&cs->drom0.mem, drom0_enabled);
++    cs->drom0_on = drom0_enabled;
+ 
+     bool iram0_enabled = cache_enabled &&
+         FIELD_EX32(cs->cache_ctrl1_reg, DPORT_PRO_CACHE_CTRL1, MASK_IRAM0) == 0;
+-    if (!cs->iram0.mem.enabled && iram0_enabled) {
++    if (!cs->iram0_on && iram0_enabled) {
+         esp32_cache_data_sync(&cs->iram0);
++        memory_region_set_enabled(&cs->iram0.mem, true);
+     }
+-    memory_region_set_enabled(&cs->iram0.mem, iram0_enabled);
++    cs->iram0_on = iram0_enabled;
+ 
+     if (cs->dport->has_psram) {
+         bool dram1_enabled = cache_enabled &&
+             FIELD_EX32(cs->cache_ctrl1_reg, DPORT_PRO_CACHE_CTRL1, MASK_DRAM1) == 0;
+-        memory_region_set_enabled(&cs->dram1.mem, dram1_enabled);
++        if (dram1_enabled) {
++            memory_region_set_enabled(&cs->dram1.mem, true);
++        }
++        cs->dram1_on = dram1_enabled;
+     }
+ }
+ 
+diff --git a/hw/timer/esp32_timg.c b/hw/timer/esp32_timg.c
+index f0f0d64..982c8c3 100644
+--- a/hw/timer/esp32_timg.c
++++ b/hw/timer/esp32_timg.c
+@@ -9,6 +9,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "sysemu/cpu-timers.h"
+ #include "qemu/log.h"
+ #include "qemu/error-report.h"
+ #include "qapi/error.h"
+@@ -558,6 +559,15 @@ static void esp32_timg_wdt_arm(Esp32TimgWdtState *ws, uint64_t ns_now)
+     uint64_t ns_to_timeout = muldiv64(count_to_timeout, 1000 * ws->prescale, ws->parent->apb_freq_hz / 1000000);
+     TIMG_DEBUG_LOG("%s: TG%d ns=0x%08llx stage %d count=0x%08x count_to_timeout=0x%08x ns_to_timeout=0x%08llx\n",
+                    __func__, ws->parent->id, ns_now, ws->cur_stage, cur_count, count_to_timeout, ns_to_timeout);
++    /*
++     * CYD Studio: ESP-IDF arms the interrupt watchdog (TG1, 300 ms). The virtual
++     * clock follows the host clock, so a busy host that deschedules us trips it on
++     * healthy firmware; ESP-IDF then reports it as "Cache error". Wait 20 times
++     * longer: firmware that really hangs with interrupts off is still caught.
++     */
++    if (ws->parent->id == 1 && ws->mode[ws->cur_stage] == WDT_MODE_INT && !icount_enabled()) {
++        ns_to_timeout *= 20;
++    }
+     timer_mod_anticipate_ns(&ws->stage_timer, ns_now + ns_to_timeout);
+ }
+ 
+diff --git a/include/hw/misc/esp32_dport.h b/include/hw/misc/esp32_dport.h
+index 3dfc0ab..dfa85a4 100644
+--- a/include/hw/misc/esp32_dport.h
++++ b/include/hw/misc/esp32_dport.h
+@@ -49,6 +49,7 @@ typedef struct Esp32CacheState {
+     Esp32CacheRegionState iram0;
+     Esp32CacheRegionState drom0;
+     Esp32CacheRegionState dram1;  /* PSRAM */
++    bool drom0_on, iram0_on, dram1_on;   /* CYD Studio: logical cache state; the regions stay mapped */
+ } Esp32CacheState;
+ 
+ typedef struct Esp32DportState {
+diff --git a/target/xtensa/op_helper.c b/target/xtensa/op_helper.c
+index dd9359f..0aef023 100644
+--- a/target/xtensa/op_helper.c
++++ b/target/xtensa/op_helper.c
+@@ -26,6 +26,8 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "sysemu/cpu-timers.h"
++#include "qemu/main-loop.h"
+ #include "cpu.h"
+ #include "exec/helper-proto.h"
+ #include "exec/page-protection.h"
+@@ -93,6 +95,7 @@ void HELPER(update_ccompare)(CPUXtensaState *env, uint32_t i)
+ {
+     XtensaCPU *cpu = env_archcpu(env);
+     uint64_t dcc;
++    uint32_t late;
+ 
+     qatomic_and(&env->sregs[INTSET],
+                ~(1u << env->config->timerint[i]));
+@@ -100,6 +103,22 @@ void HELPER(update_ccompare)(CPUXtensaState *env, uint32_t i)
+     dcc = (uint64_t)(env->sregs[CCOMPARE + i] - env->sregs[CCOUNT] - 1) + 1;
+     timer_mod(env->ccompare[i].timer,
+               env->ccount_time + clock_ticks_to_ns(cpu->clock, dcc));
++    /*
++     * CYD Studio: CCOUNT follows the host clock. If the host deschedules us
++     * between the guest reading CCOUNT and writing CCOMPARE, a target that was
++     * a few cycles ahead is already behind, and the timer would only fire after
++     * CCOUNT wraps (~18 s): the FreeRTOS tick stops, both cores sleep in WAITI
++     * and the interrupt watchdog resets the board. ESP-IDF does exactly this
++     * when it switches the CPU clock (esp_pm update_ccompare). A target missed
++     * by less than a second is taken as due now.
++     */
++    late = env->sregs[CCOUNT] - env->sregs[CCOMPARE + i];
++    if (!icount_enabled() && late && late < clock_get_hz(cpu->clock)) {
++        qatomic_or(&env->sregs[INTSET], 1u << env->config->timerint[i]);
++        bql_lock();
++        check_interrupts(env);
++        bql_unlock();
++    }
+     env->yield_needed = 1;
+ }
+ 

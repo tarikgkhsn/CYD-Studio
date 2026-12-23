@@ -30,7 +30,7 @@ HAVUZ = {k: int(n) for k, n in (x.split(':') for x in os.environ.get('HAVUZ', 'c
 EN_COK = int(os.environ.get('EN_COK', '40'))
 KLASOR = os.environ.get('KLASOR', os.path.dirname(os.path.abspath(__file__)))
 SOKET = os.path.join(KLASOR, 'soket')
-IMAJ = 'cyd-qemu-kucuk:1'
+IMAJ = os.environ.get('SANAL_IMAJ', 'cyd-qemu-kucuk:2')
 GORUNTU = {'cyd': 'altin.bin'}          # kart turu -> altin flash goruntusu
 LOG_EN = 2000                            # sonuca giden en cok log satiri
 
@@ -60,9 +60,9 @@ class Kart:
             '--security-opt', 'no-new-privileges', '--label', 'cyd-sanal=1',
             '-v', '%s:/w/flash.bin:ro' % os.path.join(KLASOR, GORUNTU[self.tur]), '-v', '%s:/s' % SOKET,
             IMAJ, 'qemu-system-xtensa', '-nographic', '-machine', 'esp32', '-snapshot',
-            # saat calistirilan komuta bagli (CPU kisitliyken bekci sahte reset atiyordu),
-            # kod onbellegi 64 MB (sinirsiz buyuyup 384 MB'i asiyordu)
-            '-icount', 'shift=3,sleep=on', '-accel', 'tcg,tb-size=64',
+            # Kod onbellegi 64 MB (sinirsiz buyuyup 384 MB'i asiyordu). -icount kalkti (23 Ara 2026): CPU kisitliyken
+            # gelen sahte bekci resetleri yamali QEMU'da yok (cyd-qemu-esp.patch), saat gercek akiyor.
+            '-accel', 'tcg,tb-size=64',
             '-drive', 'file=/w/flash.bin,if=mtd,format=raw', '-nic', 'none',
             '-serial', 'unix:/s/%s.sock,server,wait=off' % self.ad, '-monitor', 'none'],
             check=True, capture_output=True)
@@ -149,8 +149,20 @@ def is_calistir(k, j):
         except ValueError:
             sonuc['donanim_hata'] = r.get('error')
         kp.json('POST', '/api/stop', 'name=' + ana, sn=15)
-        time.sleep(4)                      # Durdur'a 3 sn icinde uymasi beklenir
-        _, log = kp.json('GET', '/api/log', 'since=0', sn=15)
+        # Durdur'a 3 sn icinde uymasi beklenir; bitis isareti gelince beklemeden devam
+        log = {}
+        for _ in range(8):
+            time.sleep(0.6)
+            try:
+                _, log = kp.json('GET', '/api/log', 'since=0', sn=15)
+            except Exception:
+                # Uyku vermeyen dongu: bekci karti resetledi (gercek kartta da boyle olur)
+                if any('yanit vermiyor' in x for x in kp.konsol[-60:]):
+                    sonuc['notlar'].append("Proje Durdur'a uymadı: kart kendini yeniden başlattı. Döngüde cyd.sleep() ya da time.sleep() olmalı.")
+                    break
+                raise
+            if any(x[1] == ana and x[2].startswith('<<<') for x in log.get('lines', log.get('log', []))[-12:]):
+                break
         satirlar = [x for x in log.get('lines', log.get('log', [])) if x[1] not in ('sistem', 'konsol')]
         sonuc['log'] = satirlar[-LOG_EN:]
         kendi = [x[2] for x in satirlar if x[1] == ana]

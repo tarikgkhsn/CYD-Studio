@@ -174,16 +174,59 @@ class Durduruldu(BaseException):
     `except Exception` bloklari yutmasin."""
 
 
-_durdu_uyudu = set()     # Durdur'dan sonra bir kez False almis projeler
+_durdu_uyudu = {}       # ad -> Durdur'dan sonra kac kez uyumak istedi
 
 
 def _durdu(ad):
-    """Durdurulmus proje uyumak istiyor: ilk sefer False (temizligini yapsin),
-    yine uyumak isterse Durduruldu."""
-    if ad in _durdu_uyudu:
+    """Durdurulmus proje uyumak istiyor. Ilk sefer False (dongusunden kendisi ciksin),
+    ikincide Durduruldu. Sonrakiler temizlik kodudur (finally icinde motoru yavaslatmak
+    gibi): kisa uyku verilir; 60'i asarsa yine Durduruldu (ciplak except'li dongu)."""
+    n = _durdu_uyudu.get(ad, 0) + 1
+    _durdu_uyudu[ad] = n
+    if n == 2 or n > 60:
         raise Durduruldu()
-    _durdu_uyudu.add(ad)
+    if n > 2:
+        time.sleep_ms(20)
     return False
+
+
+def _zaman_kur():
+    """Projelere `time` modulunun durdurulabilir esini ver. `time.sleep(1)` ve `from time
+    import sleep` Durdur'u duymuyordu: thread modunda duz dongu durdurulunca kart
+    resetleniyor, normal modda ortak calisan kilitleniyordu. sys.modules'e konur; proje
+    disindan (sunucu, sistem) cagrilinca ozgun uyku calisir. Modul degil sinif: icindeki
+    ticks_ms vb. dogrudan ozgun fonksiyonlar, ek maliyetleri yok."""
+    import sys
+    if not HAS_THREADS or getattr(sys.modules.get('time'), '_cyd', False):
+        return
+
+    def uyu_ms(ms):
+        ad = job_name()
+        if not ad:
+            return time.sleep_ms(int(ms))
+        if ms >= 20:
+            sleep(ms / 1000)
+        else:                      # kisa bekleme: zamanlama bozulmasin
+            time.sleep_ms(int(ms))
+            if should_stop():
+                _durdu(ad)
+
+    def uyu(sn):
+        if sn < 0.02 or not job_name():
+            time.sleep(sn)
+            if sn < 0.02 and should_stop():
+                _durdu(job_name())
+        else:
+            sleep(sn)
+
+    class zaman:
+        _cyd = True
+    for k in dir(time):
+        if k[0] != '_':
+            setattr(zaman, k, getattr(time, k))
+    zaman.sleep = uyu
+    zaman.sleep_ms = uyu_ms
+    sys.modules['time'] = sys.modules['utime'] = zaman
 
 
 def should_stop():

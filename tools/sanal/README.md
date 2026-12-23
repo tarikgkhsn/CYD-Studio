@@ -22,9 +22,26 @@ Dosyalar:
 | `qrepl.py` · `calistir2.sh` | REPL'e TCP'den komut (`@bekle N`, `@ctrlc`) |
 | `proje_dene.sh` | Projeyi aç → yükle → çalıştır → log + sanal donanım → durdur |
 | `deneme_ekran.py` | Örnek proje |
+| `havuz.py` · `kopru.py` | Toplu deneme (`/api/sanal/isler`): tr2'de `cyd-sanal.service` |
+| `altin_hazirla.sh` | Hazır kartların açıldığı `altin.bin` |
+| `cyd-qemu-esp.patch` · `Dockerfile.kucuk` | Yamalı QEMU ve çalışma imajı `cyd-qemu-kucuk:2` |
 
-Ölçüldü (21 Ara 2026): açılış ~40 sn, boş Python RAM'i 110 KB (proje çalışırken 93 KB), proje
+Ölçüldü (21 Ara 2026): boş Python RAM'i 110 KB (proje çalışırken 93 KB), proje
 yükle/çalıştır/durdur HTTP üzerinden; Durdur'a uyma ve `finally` gerçek kartla aynı.
+
+### Hızlı QEMU (`cyd-qemu-esp.patch`, 23 Ara 2026)
+
+espressif/qemu `esp-develop-9.2.2-20261109` üstüne, `canli/cyd-qemu.patch` ile aynı düzeltmeler (flash önbelleği
+haritada kalır, çekirdek geçişi 1 ms, kaçan CCOMPARE hemen tetiklenir, TG1 bekçisi 20 kat uzun). `-icount` kalktı.
+Açılış 36,6 → 4,5 sn, bir deneme 47 → 11 sn. 11 proje türü x 5 = 55/55 doğru sonuç; 11 kart birden açılırken en uzun 6,9 sn.
+
+    git clone -b esp-develop-9.2.2-20261109 https://github.com/espressif/qemu && cd qemu
+    git apply ../cyd-qemu-esp.patch && mkdir build && cd build
+    ../configure --target-list=xtensa-softmmu --without-default-features --enable-system --enable-tcg \
+      --enable-gcrypt --enable-slirp --disable-werror --disable-docs --disable-tools && ninja
+
+İkili ve `share/qemu` (ROM dosyaları) `qemu3/` altına konur, `Dockerfile.kucuk` derlenir. Geri dönüş: `SANAL_IMAJ=cyd-qemu-kucuk:1`
+(eski `havuz.py` ve `altin.bin` ile birlikte).
 
 ## Canli sanal kart (laboratuvar) — `canli/`
 

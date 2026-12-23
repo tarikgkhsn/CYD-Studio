@@ -176,8 +176,9 @@ task that ignores it is cancelled (`finally` runs); a project that never
 `await`s locks the shared worker → the board resets after 5 s (the panel keeps
 answering meanwhile). After Stop the first `sleep` returns `False` (do your
 cleanup); sleeping again ends the project there, so `while True: ... time.sleep(1)`
-stops too. Threads: reset if it is the only one running, otherwise
-flagged "stuck" with a force button.
+stops too. Threads behave the same; only a loop that never sleeps cannot be
+stopped: reset if it is the only one running, otherwise flagged "stuck" with
+a force button.
 
 ESP8266: N = a task in the server's asyncio loop (no threads, no T chip), S
 available. Measured (10 Sep 2026): 3 normal projects side by side, heap 19 → 9 KB
