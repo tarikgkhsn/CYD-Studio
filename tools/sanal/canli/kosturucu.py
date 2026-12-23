@@ -13,7 +13,7 @@ Sunucudan:  {"t":"ac","o":ID,"kart":"cyd","yazilim":"cyd"}  {"t":"kapat","o":ID}
 Sunucuya:   {"o":ID, ...kart.py olayi}  {"o":ID,"t":"durum","d":"aciliyor|hazir|kapali|bitti","neden":..}
             {"t":"kapasite","hazir":{"cyd/cyd":2},"calisan":3,"en_cok":10}
 """
-import base64, gzip, json, os, shutil, socket, ssl, struct, subprocess, sys, threading, time, uuid
+import base64, gzip, json, os, shutil, socket, ssl, stat, struct, subprocess, sys, threading, time, uuid
 from urllib.parse import urlparse
 
 KLASOR = os.environ.get('KLASOR', '/opt/cyd-runner')
@@ -38,6 +38,44 @@ TUR_KART = {'cyd': 'cyd', 'oled': 'oled', 'devkit': 'devkit', 'c3': 'c3'}
 
 def log(*a):
     print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+# Kapsayicinin yazabildigi klasordeki dosyalar: icerideki kod dosyanin yerine sembolik bag koyup bize ana makinedeki
+# bir dosyayi okutmasin ya da ustune yazdirmasin.
+def kap_oku(yol, en_cok):
+    fd = os.open(yol, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, 'rb') as f:
+        if not stat.S_ISREG(os.fstat(fd).st_mode): raise OSError('duz dosya degil')
+        b = f.read(en_cok + 1)
+    if len(b) > en_cok: raise OSError('dosya cok buyuk')
+    return b
+
+
+def kap_yaz(yol, veri):
+    try: os.unlink(yol)
+    except FileNotFoundError: pass
+    except OSError: shutil.rmtree(yol, ignore_errors=True)
+    with os.fdopen(os.open(yol, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644), 'wb') as f: f.write(veri)
+
+
+def kap_baglan(yol):
+    fd = os.open(yol, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISSOCK(os.fstat(fd).st_mode): raise OSError('soket degil')
+        c = socket.socket(socket.AF_UNIX)
+        try: c.connect('/proc/self/fd/%d' % fd)
+        except OSError: c.close(); raise
+        return c
+    finally:
+        os.close(fd)
+
+
+def altin_oku(tur, yaz):
+    with open(ALTIN(tur, yaz), 'rb') as f: return f.read()
+
+
+FLASH_BOY = 4 * 1024 * 1024
+SATIR_EN = 8 * 1024 * 1024            # karttan gelen tek satirin ust siniri
 
 
 # ------------------------------------------------------------------ WebSocket (istemci, stdlib)
@@ -136,12 +174,11 @@ def flash_indir(jeton):
 class CanliKart:
     def __init__(s, k, tur, yazilim, flash=None):
         s.k = k; s.tur = tur; s.yazilim = yazilim; s.id = uuid.uuid4().hex[:12]
-        s.dizin = os.path.join(KART_DIZIN, s.id); os.makedirs(os.path.join(s.dizin, 's'), exist_ok=True)
-        os.chmod(os.path.join(s.dizin, 's'), 0o777)
-        if flash:                                   # uyenin sakli karti
-            with open(os.path.join(s.dizin, 'flash.bin'), 'wb') as f: f.write(flash)
-        else:
-            shutil.copyfile(ALTIN(tur, yazilim), os.path.join(s.dizin, 'flash.bin'))
+        # f (flash) ve s (soket) ayri ayri baglanir; ikisinin ustundeki klasoru kapsayici goremez, yani degistiremez
+        s.dizin = os.path.join(KART_DIZIN, s.id)
+        os.makedirs(os.path.join(s.dizin, 's')); os.makedirs(os.path.join(s.dizin, 'f'))
+        s.flash = os.path.join(s.dizin, 'f', 'flash.bin')
+        kap_yaz(s.flash, flash or altin_oku(tur, yazilim))      # flash: uyenin sakli karti
         s.oturum = None; s.hazir = False; s.sok = None; s.ad = None; s.bitti = False
         s.olusma = time.time(); s.cihazlar = {}
         s.kasitli = False; s.asama = 'rom'; s.kuyruk = b''; s.akis = True   # kasitli: biz kapattik
@@ -153,7 +190,7 @@ class CanliKart:
         arg = ['docker', 'run', '-d', '--rm', '--name', s.ad, '--user', '%d:%d' % (os.getuid(), os.getgid()),
                '--network', 'none', '--read-only', '--tmpfs', '/var/tmp:size=16m', '--cpus=1', '--memory=384m',
                '--cpu-shares=1024', '--cap-drop=ALL', '--security-opt', 'no-new-privileges',
-               '--pids-limit=64', '-v', '%s:/k:ro' % KOD, '-v', '%s:/f' % s.dizin, '-v', '%s/s:/s' % s.dizin,
+               '--pids-limit=64', '--ulimit', 'fsize=67108864', '-v', '%s:/k:ro' % KOD, '-v', '%s/f:/f' % s.dizin, '-v', '%s/s:/s' % s.dizin,
                IMAJ, 'python3', '/k/kart.py', '--lib', '/opt/lcg/libqemu-xtensa.so', '--flash', '/f/flash.bin',
                '--soket', '/s/kart.sock', '--tur', TUR_KART[s.tur], '--wifi']
         if s.icount is not None: arg += ['--icount', str(s.icount)]
@@ -166,7 +203,7 @@ class CanliKart:
         yol = os.path.join(s.dizin, 's', 'kart.sock'); c = None
         for _ in range(120):
             try:
-                c = socket.socket(socket.AF_UNIX); c.connect(yol); break
+                c = kap_baglan(yol); break
             except OSError:
                 c = None; time.sleep(0.5)
         if c is None:
@@ -182,8 +219,11 @@ class CanliKart:
             except OSError: x = b''
             if not x: break
             tampon += x
+            if len(tampon) > SATIR_EN and b'\n' not in tampon: log('kart satiri cok uzun', s.id); break
             while b'\n' in tampon:
                 satir, tampon = tampon.split(b'\n', 1)
+                # oturum kimligini yalniz biz koyariz (metin icindeki tirnaklar kacirilmistir, yani bu bir anahtardir)
+                if not satir.startswith(b'{') or b'"o":' in satir: continue
                 if b'"t":"seri"' in satir:
                     d = json.loads(satir).get('d', '').encode()
                     s.kuyruk = (s.kuyruk + d)[-4096:]
@@ -201,7 +241,7 @@ class CanliKart:
         s.sok = None
         cikis = os.path.join(s.dizin, 's', 'cikis'); neden = None
         try:
-            with open(cikis) as f: neden = f.read().strip()
+            neden = kap_oku(cikis, 200).decode('utf-8', 'replace').strip()
             os.unlink(cikis)
         except OSError:
             pass
@@ -248,7 +288,7 @@ class CanliKart:
         if kaydet:
             # Uyenin karti: flash'i sikistirip sunucuya (depo) yukle; sonraki acilis buradan
             try:
-                with open(os.path.join(s.dizin, 'flash.bin'), 'rb') as f: b = gzip.compress(f.read(), 6)
+                b = gzip.compress(kap_oku(s.flash, FLASH_BOY), 6)
                 http('POST', '/api/sanal/kosturucu/flash/' + kaydet, b)
                 log('uye karti saklandi', s.tur, s.yazilim, len(b) // 1024, 'KB')
             except Exception as e:
@@ -360,7 +400,7 @@ class Kosturucu:
         elif t == 'imaj':
             threading.Thread(target=s.imaj_kur, args=(k, m.get('jeton'), m.get('tur')), daemon=True).start()
         elif t == 'yeniden_kur':
-            k.durdur(); shutil.copyfile(ALTIN(k.tur, k.yazilim), os.path.join(k.dizin, 'flash.bin'))
+            k.durdur(); kap_yaz(k.flash, altin_oku(k.tur, k.yazilim))
             s.durum(k, 'kuruluyor'); k.ac(); s.durum(k, 'aciliyor', neden='yeniden kuruldu')
         else:
             k.komut({x: v for x, v in m.items() if x != 'o'})
@@ -381,12 +421,11 @@ class Kosturucu:
                 f = bytearray(b'\xff' * 4 * 1024 * 1024); o = 0x1000 if tur == 'birlesik1000' else 0
                 f[o:o + len(b)] = b[:len(f) - o]
             else:
-                taban = ALTIN('c3' if k.tur == 'c3' else 'devkit', 'bos')
-                with open(taban, 'rb') as x: f = bytearray(x.read())
+                f = bytearray(altin_oku('c3' if k.tur == 'c3' else 'devkit', 'bos'))
                 if 0x10000 + len(b) > len(f): raise ValueError('uygulama imaji cok buyuk')
                 f[0x10000:0x10000 + len(b)] = b
             k.durdur()
-            with open(os.path.join(k.dizin, 'flash.bin'), 'wb') as x: x.write(f)
+            kap_yaz(k.flash, f)
             k.yazilim = 'ozel'; k.kuyruk = b''
             k.ac(); s.durum(k, 'aciliyor', neden='imaj')
             log('kullanici imaji kuruldu', k.tur, tur, len(b) // 1024, 'KB')
@@ -436,19 +475,22 @@ class Kosturucu:
                 else:
                     arg += ['timeout', str(sure), komut, s.HEDEF.get(k.tur, 'esp32')]
                     cikti = 'sanal.merged.bin'
-                p = subprocess.Popen(arg, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                for satir in p.stdout:
-                    bildir(d='log', satir=satir.rstrip()[:400])
+                p = subprocess.Popen(arg, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+                n = 0
+                for satir in iter(lambda: p.stdout.readline(65536), ''):
+                    n += 1
+                    if n <= 3000: bildir(d='log', satir=satir.rstrip()[:400])
                 p.wait()
                 bin_ = os.path.join(dz, 'cikti', cikti)
-                if p.returncode != 0 or not os.path.exists(bin_):
+                if p.returncode != 0:
                     return bildir(d='bitti', ok=False, satir='Derleme başarısız (%s)' % ('süre doldu' if p.returncode == 124 else 'kod %s' % p.returncode))
-                with open(bin_, 'rb') as f: b = f.read()
+                try: b = kap_oku(bin_, FLASH_BOY)
+                except OSError as e: log('derleme ciktisi', e); return bildir(d='bitti', ok=False, satir='Derleme çıktısı okunamadı')
                 bildir(d='bitti', ok=True, sure=round(time.time() - t0), boyut=len(b))
                 s.durum(k, 'kuruluyor', neden='derleme')
                 s.imaj_bayt(k, b, 'birlesik')
             except Exception as e:
-                log('derleme', e); bildir(d='bitti', ok=False, satir='Derleme hatası: %s' % e)
+                log('derleme', e); bildir(d='bitti', ok=False, satir='Derleme hatası, tekrar dene')
             finally:
                 shutil.rmtree(dz, ignore_errors=True)
 

@@ -15,6 +15,7 @@ Ortam degiskenleri (/etc/cyd-runner/env):
 """
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -46,24 +47,25 @@ def gunluk(*a):
 class Kart:
     def __init__(self, tur):
         self.tur, self.ad = tur, 'sk-' + uuid.uuid4().hex[:10]
-        self.soket = os.path.join(SOKET, self.ad + '.sock')
+        self.dizin = os.path.join(SOKET, self.ad)            # karta ozel: kart otekilerin soketini gormez
+        self.soket = os.path.join(self.dizin, 'k.sock')
         self.kopru = None
 
     def ac(self):
-        os.makedirs(SOKET, exist_ok=True)
+        os.makedirs(self.dizin, exist_ok=True)
         subprocess.run(['docker', 'rm', '-f', self.ad], capture_output=True)
         subprocess.run([
             'docker', 'run', '-d', '--name', self.ad, '--user', '%d:%d' % (os.getuid(), os.getgid()),
             '--network', 'none', '--cpus=1', '--memory=384m', '--cpu-shares=256',   # canli kartlar once
             '--pids-limit=64', '--read-only', '--tmpfs', '/var/tmp:size=16m', '--cap-drop=ALL',
             '--security-opt', 'no-new-privileges', '--label', 'cyd-sanal=1',
-            '-v', '%s:/w/flash.bin:ro' % os.path.join(KLASOR, GORUNTU[self.tur]), '-v', '%s:/s' % SOKET,
+            '-v', '%s:/w/flash.bin:ro' % os.path.join(KLASOR, GORUNTU[self.tur]), '-v', '%s:/s' % self.dizin,
             IMAJ, 'qemu-system-xtensa', '-nographic', '-machine', 'esp32', '-snapshot',
             # Kod onbellegi 64 MB (sinirsiz buyuyup 384 MB'i asiyordu). -icount kalkti (23 Ara 2026): CPU kisitliyken
             # gelen sahte bekci resetleri yamali QEMU'da yok (cyd-qemu-esp.patch), saat gercek akiyor.
             '-accel', 'tcg,tb-size=64',
             '-drive', 'file=/w/flash.bin,if=mtd,format=raw', '-nic', 'none',
-            '-serial', 'unix:/s/%s.sock,server,wait=off' % self.ad, '-monitor', 'none'],
+            '-serial', 'unix:/s/k.sock,server,wait=off', '-monitor', 'none'],
             check=True, capture_output=True)
         for _ in range(100):
             if os.path.exists(self.soket):
@@ -77,10 +79,7 @@ class Kart:
 
     def kapat(self):
         subprocess.run(['docker', 'rm', '-f', self.ad], capture_output=True)
-        try:
-            os.remove(self.soket)
-        except OSError:
-            pass
+        shutil.rmtree(self.dizin, ignore_errors=True)
 
 
 def havuzu_doldur():
@@ -242,6 +241,7 @@ def temizle():
     ids = r.stdout.split()
     if ids:
         subprocess.run(['docker', 'rm', '-f'] + ids, capture_output=True)
+    shutil.rmtree(SOKET, ignore_errors=True)
 
 
 if __name__ == '__main__':
