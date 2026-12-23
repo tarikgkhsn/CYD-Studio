@@ -39,10 +39,29 @@ Toplu is API'sinden (havuz.py) farki: firmware'e dokunulmaz, kart pin duzeyinde 
   soketine; kontrol ayni soketten (satir satir JSON, dosyanin basinda). `--kur paket.json` altin goruntu.
 - `kosturucu.py`: tr2'de `cyd-canli.service`. Hazir kart havuzu (`CANLI_HAVUZ`), sunucuya tek WebSocket
   (`/api/sanal/kosturucu/ws`), oturum basina kart; guc kes/ac, yeniden kur, panel vekili (`hostfwd`).
-- Imaj `cyd-lcg:1` (ubuntu 24.04 + calisma kutuphaneleri + /opt/lcg). Altin goruntuler
+- Imaj `cyd-lcg:2` (ubuntu 24.04 + calisma kutuphaneleri + /opt/lcg). Altin goruntuler
   `/opt/cyd-runner/altin/<kart>_<yazilim>.bin`; CYD Studio olanlar gercek kurulum paketiyle hazirlanir.
 
-Olculen (21 Ara 2026): Wi-Fi'li CYD acilisi ~110 sn, hazir kart bosta ~%40 cekirdek, ~200 MB.
+### Emulator yamasi (`canli/cyd-qemu.patch`, 23 Ara 2026)
+
+lcgamboa/qemu `1d913c1` ustune. Acilis 75-125 sn -> 8-10 sn, "calistir" 15-30 sn -> 0,4 sn (kart icinde):
+
+1. **Flash onbellegi haritada kalir** (`esp32_dport.c`). ESP-IDF her flash isleminde onbellegi kapatip aciyor; model
+   her seferinde bolgeyi haritadan cikarip butun bellek haritasini yeniden kuruyordu. En buyuk kazanc.
+   Bedeli: onbellek kapaliyken flash'a dokunan hatali firmware burada cokmez, gercek kartta coker.
+2. **Cekirdek gecisi 100 ms yerine 1 ms** (`TCG_KICK_PERIOD`; `CYD_KICK_US` ile degisir): bir cekirdek oburunu beklerken
+   100 ms bosa donuyordu.
+3. **Kacan CCOMPARE hemen tetiklenir** (`op_helper.c`). esp_pm hiz degistirirken tiki 4 us sonraya kuruyor; sunucu o anda
+   bizi bekletirse hedef gecmiste kaliyor, tik 18 sn gelmiyor, kart kilitleniyordu. Aralikli "Cache error" panikleri buydu
+   (kesme bekcisi; ESP-IDF ayni kesme hattini paylastigi icin adini yanlis soyluyor).
+4. Kesme bekcisi (TG1) 20 kat uzun: sunucu yogunken saglam karti resetlemesin.
+5. `qemu_picsimlab_set_pin_hizli` (DHT22 icin, 21 Ara).
+
+**Derleme `--enable-debug` OLMADAN:** `build_libqemu-esp32.sh`'taki `--enable-debug --enable-debug-info` -O0 ve ic
+denetimler demek; `--disable-debug-info` ile degistir. Sonra `strip --strip-unneeded`, `/opt/lcg`'ye kopyala, yeni etiket.
+Dayaniklilik testi: 0,6-1 cekirdekte 10-14 kart birden, 150+ acilis, sifir panik beklenir.
+
+Olculen (23 Ara 2026): Wi-Fi'li CYD acilisi ~8 sn; saf Python dongusu gercek ESP32'nin yaklasik yarisi hizinda.
 Dikkat: reset GPIO giris seviyelerini sifirlar; kart.py BOOT/PENIRQ gibi girisleri duzenli yeniden verir
 (yoksa dokunmatik durmadan okunur, bir cekirdek gider). UART'a yazarken BQL tutulmali.
 

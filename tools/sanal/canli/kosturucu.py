@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 KLASOR = os.environ.get('KLASOR', '/opt/cyd-runner')
 URL = os.environ.get('CYD_URL', 'https://cyd.nuvaka.com')
 ANAHTAR = os.environ.get('CYD_SANAL_KOSTURUCU_ANAHTAR', '')
-IMAJ = os.environ.get('CANLI_IMAJ', 'cyd-lcg:1')
+IMAJ = os.environ.get('CANLI_IMAJ', 'cyd-lcg:2')
 DERLE_IMAJ = os.environ.get('DERLE_IMAJ', 'cyd-derle-arduino:2')
 HAVUZ = {}
 for p in os.environ.get('CANLI_HAVUZ', 'cyd/cyd:2,cyd/bos:1,oled/cyd:1,devkit/cyd:1,devkit/bos:1,c3/cyd:1,c3/bos:1').split(','):
@@ -391,7 +391,7 @@ class Kosturucu:
         'arduino': (lambda: DERLE_IMAJ, 'sketch/sketch.ino', None, True, '2g', 240),
         'idf': (lambda: os.environ.get('DERLE_IDF', 'cyd-derle-idf:3'), 'main.c', 'derle.sh', True, '2g', 240),
         # cargo CARGO_HOME'a kilit yaziyor: kok yazilabilir (kapsayici tek seferlik, ag yok)
-        'rust': (lambda: os.environ.get('DERLE_RUST', 'cyd-derle-rust:2'), 'main.rs', 'derle.sh', False, '3g', 300),
+        'rust': (lambda: os.environ.get('DERLE_RUST', 'cyd-derle-rust:4'), 'main.rs', 'derle.sh', False, '3g', 300),
     }
     HEDEF = {'cyd': 'esp32', 'oled': 'esp32', 'devkit': 'esp32', 'c3': 'esp32c3'}
 

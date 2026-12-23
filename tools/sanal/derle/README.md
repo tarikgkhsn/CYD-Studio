@@ -53,20 +53,22 @@ yalniz artimli derlenir (~13 sn). `derle.sh <esp32|esp32c3>`: `/k/main.c` -> `/c
 - gdb/openocd/ulp araclari silinmez: `export.sh` eksik araci hata sayar.
 - Sablon `/w/<cip>` yolunda derlenir (CMake mutlak yolu kaydeder); kosarken `/w` tmpfs.
 
-## Rust (`rust/`, imaj `cyd-derle-rust:2`)
+## Rust (`rust/`, imaj `cyd-derle-rust:4`)
 
 esp-generate 2.0 sablonu (esp-hal 1.2, no_std) + esp-println (UART). `ornek.rs` imaj kurulurken derlenir
 (bagimliliklar hazir); kullanicinin `main.rs`'i `--offline` ~2 sn'de derlenir.
 
     docker build -t cyd-derle-rust:1 .                              # rust/ klasorunde, FROM cyd-rust-esp:1
-    docker run --name rs-ince cyd-derle-rust:1 bash -c "rm -rf /opt/sablon/esp32 /usr/local/rustup/toolchains/esp \
-      /root/.rustup /usr/local/rustup/toolchains/*/share /var/lib/apt/lists/*"
+    T=/usr/local/rustup/toolchains
+    docker run --name rs-ince cyd-derle-rust:1 bash -c "rm -rf $T/esp/xtensa-esp32-elf-clang $T/esp/share $T/stable-*/share \
+      $T/1.*/share; sed -i /LIBCLANG/d /opt/export-esp.sh"
     docker export rs-ince | docker import --change "ENV PATH=/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-      --change "ENV RUSTUP_HOME=/usr/local/rustup" --change "ENV CARGO_HOME=/usr/local/cargo" - cyd-derle-rust:2
+      --change "ENV RUSTUP_HOME=/usr/local/rustup" --change "ENV CARGO_HOME=/usr/local/cargo" - cyd-derle-rust:4
 
-- Simdilik yalniz ESP32-C3. ESP32 (Xtensa): imaj derleniyor ve onyukleyici uygulamayi yukluyor, ama
-  `Reset` `__init_data`'dan sonra `memw` ile bitiyor ve ardindaki dolgu bayti istisna veriyor
-  (PC 0x40000288'de dongu; LTO kapali da ayni). Cozulene kadar inceltilmis imajda Xtensa arac zinciri yok.
+- ESP32 (Xtensa) ve ESP32-C3. ESP32'de `yama_lx_rt.py` sart: xtensa-lx-rt 0.23.0 `Reset`'i uc ayri `global_asm!`
+  blogunda yazip arka arkaya dizileceklerini varsayiyor, rustc 1.100 (esp) sirayi degistiriyor; program
+  `main`'e hic ulasmiyor (23 Ara 2026; kod gercek kartta da ayni). Yeni surumde duzelirse yama "uymadi" der, kaldirilir.
+- 23 Ara 2026'da yayinlanan `:4`, bu Dockerfile'in ilk halinden uretilen `:1`'in ustune ayni yama uygulanarak yapildi.
 - `ESP_HAL_CONFIG_MIN_CHIP_REVISION = "0"`: emulator v0.0 bildirir, esp-hal'in ESP32 varsayilani v3.0.
 - `cargo registry/cache` silinmez: build-std (core) `--offline` icin .crate dosyalarini ister.
 
