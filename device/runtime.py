@@ -197,7 +197,7 @@ def _zaman_kur():
     disindan (sunucu, sistem) cagrilinca ozgun uyku calisir. Modul degil sinif: icindeki
     ticks_ms vb. dogrudan ozgun fonksiyonlar, ek maliyetleri yok."""
     import sys
-    if not HAS_THREADS or getattr(sys.modules.get('time'), '_cyd', False):
+    if getattr(sys.modules.get('time'), '_cyd', False):
         return
 
     def uyu_ms(ms):

@@ -411,11 +411,9 @@ def _boot():
     _dram('acilis')
     _boot_tusu_kur()
     try:
-        import machine
         import netmgr
-        neden = {1: 'guc', 2: 'harici', 3: 'yazilim', 4: 'watchdog',
-                 5: 'derin uyku', 6: 'BROWNOUT'}.get(machine.reset_cause(),
-                                                    machine.reset_cause())
+        import sysinfo
+        neden = sysinfo.acilis_nedeni()
         netmgr.gunluk('acilis (reset: %s)' % neden)
     except Exception:
         pass

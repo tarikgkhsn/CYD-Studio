@@ -11,15 +11,19 @@ try:
 except ImportError:
     _BOOT_MS = time.ticks_ms()
 
-# machine.*_RESET sabitleri (ESP32): 1 PWRON, 2 HARD (dugme, machine.reset,
-# panic), 3 WDT, 4 DEEPSLEEP, 5 SOFT. Eski tablo 3'u "yazilim" saniyordu.
-_RESET_CAUSES = {
-    1: 'guc verildi',
-    2: 'reset (dugme/yazilim)',
-    3: 'watchdog (kilitlenme)',
-    4: 'derin uykudan',
-    5: 'yumusak reset',
-}
+def acilis_nedeni():
+    """Son resetin sebebi. Sayilar porta gore degisir (ESP32'de 1-5, ESP8266'da
+    0 guc, 4 yazilim, 5 uyku, 6 harici): adlariyla karsilastir."""
+    n = machine.reset_cause()
+    for ad, yazi in (('PWRON_RESET', 'guc verildi'),
+                     ('HARD_RESET', 'reset (dugme/yazilim)'),
+                     ('WDT_RESET', 'watchdog (kilitlenme)'),
+                     ('DEEPSLEEP_RESET', 'derin uykudan'),
+                     ('SOFT_RESET', 'yumusak reset')):
+        if getattr(machine, ad, None) == n:
+            return yazi
+    # ESP8266'nin adsiz iki sebebi
+    return {2: 'cokme', 3: 'yazilim watchdog'}.get(n, str(n))
 
 
 def _fs(path):
@@ -97,8 +101,7 @@ def collect(deep=False, sd_mounted=False):
     }
 
     try:
-        d['reset_cause'] = _RESET_CAUSES.get(machine.reset_cause(),
-                                             str(machine.reset_cause()))
+        d['reset_cause'] = acilis_nedeni()
     except Exception:
         d['reset_cause'] = ''
 

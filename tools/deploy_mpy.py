@@ -152,6 +152,8 @@ with open(KOPRU, 'w') as f:
     f.write('import cyd_main  # asil kod cyd_main.mpy (tools/deploy_mpy.py)\n')
 
 for ad in AYNEN:
+    if FROZEN and ad == 'usbkopru.py':
+        continue                       # firmware'in icinde
     # Kart profili ayni adli bir dosya veriyorsa o kazanir (ornegin
     # ESP8266'nin sade index.html'i cekirdekteki 36 KB'lik panelin yerine).
     src = os.path.join(BOARD_DIR, ad)
@@ -196,7 +198,7 @@ if WITH_SAMPLES and os.path.isdir(SAMPLES):
 # normal modda ise .mpy yuklendigi icin .py kalmamali.
 print('\n--- golgeleyen kopyalar siliniyor ---')
 if FROZEN:
-    adlar = [a[:-3] for a in DERLE] + ['cyd', 'cyd_main'] + [
+    adlar = [a[:-3] for a in DERLE] + ['cyd', 'cyd_main', 'usbkopru'] + [
         a[:-3] for a in os.listdir(BOARD_DIR) if a.endswith('.py') and a != 'cyd.py']
     silinecek = [a + u for a in adlar for u in ('.py', '.mpy')]
 else:

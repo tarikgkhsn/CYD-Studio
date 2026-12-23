@@ -39,7 +39,7 @@ AYNEN = ['boot.py', 'main.py', 'index.html', 'docs.md', 'docs_en.md', 'usbkopru.
 # Ana kod firmware'de gomulu (cyd_main): main.py derlenip RAM'e alinmaz (~14 KB,
 # olculdu 20 Ara 2026). Kurtarma ayni: main.py'yi silmek/adini degistirmek yeter.
 TEK_SATIR_MAIN = 'import cyd_main  # asil kod firmware icinde (cyd_main)\n'
-# ESP32 kartlarinda boot.py ve usbkopru.py de gomulu (20 Ara 2026): kartta tek
+# usbkopru.py her kartta, boot.py ESP32 kartlarinda gomulu: kartta tek
 # satirlik boot.py kalir, eski usbkopru.py silinir (dosya gomulu olani golgeler).
 TEK_SATIR_BOOT = 'import cyd_boot  # asil kod firmware icinde (cyd_boot)\n'
 
@@ -79,11 +79,10 @@ def paket(kart):
             yol = os.path.join(DEV, ad)
         dosyalar[ad] = oku(yol)
     dosyalar['main.py'] = TEK_SATIR_MAIN
-    sil = []
+    dosyalar.pop('usbkopru.py', None)          # hepsinde gomulu (NodeMCU: 23 Ara 2026)
+    sil = ['usbkopru.py']
     if kart != 'nodemcu':
         dosyalar['boot.py'] = TEK_SATIR_BOOT
-        dosyalar.pop('usbkopru.py', None)
-        sil.append('usbkopru.py')
     ornek = {}
     sd = os.path.join(DEV, 'samples')
     for ad in sorted(os.listdir(sd)):

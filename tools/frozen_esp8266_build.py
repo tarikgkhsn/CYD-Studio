@@ -31,7 +31,8 @@ ROOT = os.path.dirname(HERE)
 
 # Must stay in step with deploy_mpy.DERLE - the same modules that used to be
 # shipped as .mpy are the ones frozen now.
-CEKIRDEK = ['runtime', 'jobs', 'sysinfo', 'logstore', 'settings', 'netmgr', 'store']
+CEKIRDEK = ['runtime', 'jobs', 'sysinfo', 'logstore', 'settings', 'netmgr', 'store',
+            'usbkopru']       # dosyadan derlenince birkac KB RAM yiyordu
 BOARD = 'nodemcu'          # every boards/<BOARD>/*.py is frozen; its server.py
                            # overrides device/server.py (the lite server)
 CIKTI = 'micropython-esp8266-frozen.bin'
