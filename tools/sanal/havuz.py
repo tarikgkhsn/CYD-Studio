@@ -32,6 +32,7 @@ KLASOR = os.environ.get('KLASOR', os.path.dirname(os.path.abspath(__file__)))
 SOKET = os.path.join(KLASOR, 'soket')
 IMAJ = os.environ.get('SANAL_IMAJ', 'cyd-qemu-kucuk:2')
 GORUNTU = {'cyd': 'altin.bin'}          # kart turu -> altin flash goruntusu
+YAS_EN = 6 * 3600                        # bos bekleyen kart bundan eskiyse yenisiyle degisir
 LOG_EN = 2000                            # sonuca giden en cok log satiri
 
 kilit = threading.Lock()
@@ -50,6 +51,7 @@ class Kart:
         self.dizin = os.path.join(SOKET, self.ad)            # karta ozel: kart otekilerin soketini gormez
         self.soket = os.path.join(self.dizin, 'k.sock')
         self.kopru = None
+        self.olusma = time.time()
 
     def ac(self):
         os.makedirs(self.dizin, exist_ok=True)
@@ -85,6 +87,13 @@ class Kart:
 def havuzu_doldur():
     """Her turden istenen sayida hazir kart olsun (toplam EN_COK'u asmadan)."""
     while True:
+        # Uzun bekleyen kart ara sira ilk istege cevap vermiyor (24 Ara 2026: ~20 saat beklemis kart): turunun en eskisini
+        # tazele. Teker teker ve yalniz hazir havuz doluyken, ki o an gelen is beklemesin.
+        eski = None
+        with kilit:
+            for tur, l in hazir.items():
+                if l and not aciliyor[tur] and time.time() - l[0].olusma > YAS_EN and not eski: eski = l.pop(0)
+        if eski: gunluk('eski bos kart yenileniyor', eski.ad); eski.kapat()
         for tur, hedef in HAVUZ.items():
             with kilit:
                 toplam = sum(len(v) for v in hazir.values()) + sum(aciliyor.values()) + calisan[0]
@@ -132,7 +141,10 @@ def is_calistir(k, j):
     sonuc = {'kart': k.tur, 'notlar': ['Sanal kart (QEMU): ağ yok, SD yok; ekran çizim komutu olarak kaydedilir. '
                                        'Emülasyon gerçek karttan yavaştır: zamanlama ölçümleri gerçek kartla aynı çıkmaz.']}
     try:
-        _, st = kp.json('GET', '/api/status')
+        try:
+            _, st = kp.json('GET', '/api/status', sn=15)
+        except Exception:
+            sonuc['susan_kart'] = True; raise         # proje daha yuklenmedi: is baska kartta denenebilir
         sonuc['ram_bos_baslangic'] = st['sys']['ram_free']
         for ad, kod in j['dosyalar'].items():
             d, r = kp.json('POST', '/api/save', 'name=' + ad, kod.encode())
@@ -196,16 +208,31 @@ def is_calistir(k, j):
 def _is(k, j):
     try:
         sonuc = is_calistir(k, j)
+        if sonuc.pop('susan_kart', None):
+            gunluk('kart sustu, is yeni karta geciyor', j['id'], k.ad); k.kapat()
+            son = time.time() + 45; yeni = None
+            while not yeni and time.time() < son:
+                with kilit:
+                    l = hazir.get(k.tur); yeni = l.pop() if l else None      # en taze kart
+                if not yeni: time.sleep(0.5)
+            if yeni:
+                k = yeni; sonuc = is_calistir(k, j); sonuc.pop('susan_kart', None)
     except Exception as e:
         sonuc = {'hata': 'koşturucu: %s' % e}
     finally:
         k.kapat()
         with kilit:
             calisan[0] -= 1
-    try:
-        istek('POST', '/api/sanal/kosturucu/is/' + j['id'], sonuc, sn=30)
-    except Exception as e:
-        gunluk('sonuç gönderilemedi', j['id'], e)
+    # Is veritabaninda bekliyor: site devredilirken (~10-20 sn) cevap gelmezse sonucu atma, yeniden yolla.
+    son = time.time() + 75
+    while True:
+        try:
+            istek('POST', '/api/sanal/kosturucu/is/' + j['id'], sonuc, sn=30); break
+        except Exception as e:
+            kalici = isinstance(e, urllib.error.HTTPError) and e.code < 500      # is artik yok ya da reddedildi
+            gunluk('sonuç gönderilemedi', j['id'], e)
+            if kalici or time.time() > son: break
+            time.sleep(4)
     gunluk('bitti', j['id'], k.tur, sonuc.get('gercek_sure_sn'), sonuc.get('hata') or sonuc.get('bitis'))
 
 
